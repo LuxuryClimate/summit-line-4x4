@@ -24,9 +24,13 @@
           AUTO
         </button>
         <span id="hud-fps" class="surface-pill" title="Live frame rate">-- FPS</span>
+        <span id="trial-status-pill" class="trial-pill" hidden>ONE-SHOT TRIAL</span>
       </div>
 
       <div class="hud-group">
+        <button type="button" id="btn-open-garage" class="hud-btn primary">Garage ($2,400)</button>
+        <button type="button" id="btn-open-trial" class="hud-btn">Start One-Shot Trial</button>
+        <button type="button" id="btn-abandon-trial" class="hud-btn" hidden>End / Restart Trial</button>
         <select id="select-rig" class="hud-select" aria-label="Specialist 4x4 rig class">
           <option value="driller">Rig: Driller / Dynamiter</option>
           <option value="forestry">Rig: Forestry Chainsaw</option>
@@ -86,6 +90,7 @@
         <kbd>G / V / B</kbd><span>Winch Hook / Reel / Slack</span>
         <kbd>Enter</kbd><span>Exit / Enter 4x4 On Foot</span>
         <kbd>E / R / V</kbd><span>On-Foot Tool / Pin / Flip</span>
+        <kbd>Y / U</kbd><span>Cycle / Use Loadout Item</span>
         <kbd>T</kbd><span>Cycle Time of Day</span>
       </div>
     </aside>
@@ -163,7 +168,15 @@
           P <strong id="hud-pitch">0°</strong> · R <strong id="hud-roll">0°</strong>
         </span>
       </div>
+      <div class="fuel-row">
+        <span id="hud-fuel-val" class="fuel-label">FUEL 45 / 45 L</span>
+        <div class="fuel-track"><div id="hud-fuel-fill" class="fuel-fill"></div></div>
+      </div>
+      <div id="hud-damage-badge" class="damage-badge" hidden>INTACT</div>
     </section>
+
+    <!-- 3-Slot Quick Tactical Loadout Bar -->
+    <section id="hud-loadout-bar" class="loadout-bar" aria-label="Pre-Trial 3-Item Loadout"></section>
 
     <!-- Bottom Right: Tachometer, Gear & Pedal Inputs -->
     <section class="hud-cluster" aria-label="RPM, Gear and Pedal Telemetry">
@@ -274,6 +287,61 @@
         <form method="dialog">
           <button type="submit" class="hud-btn primary" value="close">Save &amp; Return to Trail</button>
         </form>
+      </footer>
+    </dialog>
+
+    <!-- Base Camp Garage & Upgrades Modal -->
+    <dialog id="garage-dialog" closedby="any" aria-labelledby="garage-dialog-title">
+      <header class="dialog-head">
+        <div>
+          <h1 id="garage-dialog-title">Base Camp Garage &amp; Vehicle Upgrades</h1>
+          <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
+            <strong id="garage-cash-val" style="color:#4ade80;">$2,400</strong> ·
+            <span id="garage-xp-val">0 XP</span>
+          </div>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="btn-sm" autofocus>Back to Trail</button>
+        </form>
+      </header>
+      <div class="dialog-body">
+        <div id="garage-upgrades-list" class="garage-list"></div>
+        <section class="calib-section" style="margin-top:14px;">
+          <h2>Portable Save Export / Import</h2>
+          <div class="mp-row">
+            <input id="garage-sync-code" class="mp-input" type="text" placeholder="Save code..." />
+            <button type="button" id="btn-export-save" class="btn-sm">Export &amp; Copy</button>
+            <button type="button" id="btn-import-save" class="btn-sm">Import</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
+
+    <!-- Pre-Trial One-Shot Loadout & Route Selector Modal -->
+    <dialog id="trial-dialog" closedby="any" aria-labelledby="trial-dialog-title">
+      <header class="dialog-head">
+        <div>
+          <h1 id="trial-dialog-title">One-Shot Mountain Trials &amp; 3-Item Loadout</h1>
+          <div style="font-size:12px;color:#fbbf24;margin-top:2px;">
+            One continuous shot to the Vista — unrecoverable crashes or empty fuel require restarting the event!
+          </div>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="btn-sm">Cancel</button>
+        </form>
+      </header>
+      <div class="dialog-body">
+        <section class="calib-section">
+          <h2>1. Choose Mountain Trial Route</h2>
+          <div id="trial-routes-list" class="trial-routes-list"></div>
+        </section>
+        <section class="calib-section">
+          <h2 id="loadout-count-label">2. Select Up To 3 Tactical Loadout Items</h2>
+          <div id="trial-loadout-grid" class="trial-loadout-grid"></div>
+        </section>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" id="btn-launch-trial" class="hud-btn primary">Launch One-Shot Trial</button>
       </footer>
     </dialog>
 

@@ -32,6 +32,17 @@ export type CameraMode =
 
 export type WheelId = 'FL' | 'FR' | 'RL' | 'RR';
 export type SpecialistRigId = 'driller' | 'forestry' | 'pioneer' | 'recon';
+export type BreakawayPartId = 'front_bumper' | 'roof_lights' | 'snorkel' | 'fender_flare';
+export type LoadoutItemId =
+  | 'repair_kit'
+  | 'fuel_can'
+  | 'dynamite_pack'
+  | 'winch_pins'
+  | 'traction_boards'
+  | 'air_jack'
+  | 'cave_flares'
+  | 'snatch_block';
+export type TireCompoundId = 'all_terrain' | 'mud_bogger' | 'rock_crawler' | 'chained_winter';
 
 export interface Vec3 {
   x: number;
@@ -59,8 +70,12 @@ export interface VehicleTelemetry {
   speedMph: number;
   rpm: number;
   stalled: boolean;
-  stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded';
+  stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded' | 'out_of_fuel';
   starterCranking: boolean;
+  fuelLiters: number;
+  fuelCapacityLiters: number;
+  brokenParts: BreakawayPartId[];
+  damagePct: number;
   gear: number;
   gearLabel: string;
   clutchEngagement: number;
@@ -166,6 +181,8 @@ export interface DriverInputState {
   secondaryToolPressed: boolean;
   sprintHeld: boolean;
   jumpPressed: boolean;
+  useItemPressed: boolean;
+  cycleItemPressed: boolean;
   droneMoveForward: number; // -1..1
   droneMoveRight: number; // -1..1
   droneMoveUp: number; // -1..1

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type {
+  BreakawayPartId,
   CameraMode,
   DriverInputState,
   ProvingZoneId,
   SpecialistRigId,
   SurfaceType,
+  TireCompoundId,
   TransferRange,
   TransmissionMode,
   VehicleTelemetry,
@@ -15,6 +17,7 @@ import type {
 import { DrivetrainController } from './drivetrain';
 import { getSurfaceParams } from './surfaces';
 import { SPECIALIST_RIGS } from '../vehicles/specialistRigs';
+import type { EquippedUpgradeStats } from '../garage/garageStore';
 import { WATER_LEVEL_Y, classifySurface } from '../world/provingGrounds';
 
 function clamp(v: number, min: number, max: number): number {
@@ -79,6 +82,10 @@ export class Vehicle4x4 {
   droneSignalPct = 100;
   rigId: SpecialistRigId = 'driller';
   onFoot = false;
+  tireCompound: TireCompoundId = 'all_terrain';
+  brokenParts: BreakawayPartId[] = [];
+  damagePct = 0;
+  tractionBoardBoostSec = 0;
 
   private readonly world: RAPIER.World;
   private readonly wheels: InternalWheelState[];
@@ -98,7 +105,7 @@ export class Vehicle4x4 {
     gearLabel: '1',
     clutchEngagement: 1,
     stalled: false,
-    stallReason: '' as '' | 'clutch_lug' | 'rollover' | 'flooded',
+    stallReason: '' as '' | 'clutch_lug' | 'rollover' | 'flooded' | 'out_of_fuel',
     starterCranking: false,
     effectiveThrottle: 0,
     effectiveBrake: 0,
@@ -174,6 +181,18 @@ export class Vehicle4x4 {
     const spec = SPECIALIST_RIGS[rigId];
     this.drivetrain.lowRangeRatio = spec.lowRangeRatio;
     this.drivetrain.maxWaterDepthM = spec.maxWaterDepthM;
+  }
+
+  applyEquippedUpgrades(stats: EquippedUpgradeStats, refillFuel = false): void {
+    this.tireCompound = stats.tireCompound;
+    this.drivetrain.engineTorqueMul = stats.engineTorqueMul;
+    this.drivetrain.setFuelTank(stats.fuelCapacityLiters, refillFuel);
+  }
+
+  setBreakawayDamage(broken: BreakawayPartId[], damagePct: number): void {
+    this.brokenParts = [...broken];
+    this.damagePct = damagePct;
+    this.drivetrain.snorkelDamaged = broken.includes('snorkel');
   }
 
   teleport(pose: { x: number; y: number; z: number; yawRad: number }, resetEngine = true): void {
@@ -539,8 +558,21 @@ export class Vehicle4x4 {
       }
 
       const surf = getSurfaceParams(w.surface);
-      const gripBonus = rigSpec.surfaceGripBonus[w.surface] ?? 0;
-      const sinkMul = rigSpec.surfaceSinkageMul[w.surface] ?? 1.0;
+      let gripBonus = rigSpec.surfaceGripBonus[w.surface] ?? 0;
+      let sinkMul = rigSpec.surfaceSinkageMul[w.surface] ?? 1.0;
+
+      if (this.tireCompound === 'mud_bogger' && (w.surface === 'deep_mud' || w.surface === 'wet_clay')) {
+        gripBonus += 0.32;
+        sinkMul *= 0.65;
+      } else if (this.tireCompound === 'rock_crawler' && (w.surface === 'slickrock' || w.surface === 'hardpack')) {
+        gripBonus += 0.32;
+      } else if (this.tireCompound === 'chained_winter' && (w.surface === 'deep_snow' || w.surface === 'black_ice')) {
+        gripBonus += 0.36;
+      }
+      if (this.tractionBoardBoostSec > 0) {
+        gripBonus += 0.42;
+        sinkMul *= 0.45;
+      }
 
       const mountWorld = this.tmpMountWorld
         .copy(w.config.localMount)
@@ -630,6 +662,9 @@ export class Vehicle4x4 {
     }
 
     // Re-sync cache after impulses
+    if (this.tractionBoardBoostSec > 0) {
+      this.tractionBoardBoostSec = Math.max(0, this.tractionBoardBoostSec - subDt);
+    }
     this.syncPoseCache();
   }
 
@@ -717,6 +752,10 @@ export class Vehicle4x4 {
       stalled: this.lastDrivetrainOut.stalled,
       stallReason: this.lastDrivetrainOut.stallReason,
       starterCranking: this.lastDrivetrainOut.starterCranking,
+      fuelLiters: this.drivetrain.fuelLiters,
+      fuelCapacityLiters: this.drivetrain.fuelCapacityLiters,
+      brokenParts: [...this.brokenParts],
+      damagePct: this.damagePct,
       gear: this.lastDrivetrainOut.gear,
       gearLabel: this.lastDrivetrainOut.gearLabel,
       clutchEngagement: this.lastDrivetrainOut.clutchEngagement,

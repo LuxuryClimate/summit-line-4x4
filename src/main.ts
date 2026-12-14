@@ -4,6 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type {
   CameraMode,
   DriverInputState,
+  LoadoutItemId,
   ProvingZoneId,
   SpecialistRigId,
   TimeOfDayPreset,
@@ -13,6 +14,9 @@ import type {
 import { AtmosphereAndPost } from './graphics/atmosphereAndPost';
 import { createProvingGrounds, getTerrainHeight } from './world/provingGrounds';
 import { RoadblockManager, type RoadblockStateSummary } from './world/roadblocks';
+import { TrialManager } from './world/trialManager';
+import { GarageStore } from './garage/garageStore';
+import { BreakawayAndLoadoutSystem } from './physics/breakawaySystem';
 import { Vehicle4x4 } from './physics/vehicle4x4';
 import { TrailScoutVisual } from './vehicles/trailScoutMesh';
 import { SPECIALIST_RIGS } from './vehicles/specialistRigs';
@@ -21,6 +25,7 @@ import { CameraRig } from './cameras/cameraRig';
 import { SoundEngine } from './audio/soundEngine';
 import { HudController } from './ui/hud';
 import { CalibrationDialogController } from './ui/calibrationDialog';
+import { GarageDialogController, TrialSetupDialogController } from './ui/garageAndTrialDialogs';
 import { MultiplayerRoom, type RoomStatusState } from './net/multiplayerRoom';
 import { RemotePlayerManager } from './vehicles/remoteVehicle';
 import { CoopWinchController } from './physics/coopWinch';
@@ -36,6 +41,11 @@ declare global {
       setSpecialistRig: (rigId: SpecialistRigId) => void;
       toggleOnFoot: () => boolean;
       getRoadblockStates: () => RoadblockStateSummary[];
+      openGarage: () => void;
+      openTrialSetup: () => void;
+      startTrialWithLoadout: (trialId: string, items: LoadoutItemId[]) => void;
+      abandonTrial: () => void;
+      triggerCrashTest: () => void;
       teleportToZone: (zone: ProvingZoneId) => void;
       setRange: (range: '2H' | '4H' | '4L') => void;
       setDiffLocks: (front: boolean, rear: boolean) => void;
@@ -71,6 +81,9 @@ async function bootstrap(): Promise<void> {
 
   const provingGrounds = createProvingGrounds(scene, world, renderer);
   const roadblocks = new RoadblockManager(scene, world, provingGrounds.anchors, getTerrainHeight);
+  const garageStore = new GarageStore();
+  const trialManager = new TrialManager(scene);
+  const breakaway = new BreakawayAndLoadoutSystem(scene, world);
 
   const urlParams = new URLSearchParams(window.location.search);
   const initialRoomParam = urlParams.get('room') || '';
@@ -91,14 +104,23 @@ async function bootstrap(): Promise<void> {
   const soundEngine = new SoundEngine();
 
   const dialogEl = document.getElementById('calibration-dialog') as HTMLDialogElement;
-  const inputManager = new InputManager(canvas, () => dialogEl.open);
+  const garageDialogEl = document.getElementById('garage-dialog') as HTMLDialogElement;
+  const trialDialogEl = document.getElementById('trial-dialog') as HTMLDialogElement;
+  const inputManager = new InputManager(
+    canvas,
+    () => dialogEl.open || garageDialogEl.open || trialDialogEl.open
+  );
   vehicle.setTransmissionMode(inputManager.transmissionMode);
 
   const calibrationDialog = new CalibrationDialogController(dialogEl, inputManager, (mode) => {
     vehicle.setTransmissionMode(mode);
   });
 
-  const teleportToZone = (zone: ProvingZoneId) => {
+  const teleportToZone = (zone: ProvingZoneId, force = false) => {
+    if (trialManager.state === 'running' && !force) {
+      hud?.appendChat('Trial', 'One-Shot Trial active! Use End / Restart Trial to quit or retry.');
+      return;
+    }
     lastZone = zone;
     onFoot.forceExit(vehicle);
     coopWinch.release();
@@ -192,6 +214,13 @@ async function bootstrap(): Promise<void> {
     getWorldSnapshotForJoiner: () => roadblocks.getSyncSnapshot(),
   });
 
+  const applyUpgradesToRig = (refillFuel = false) => {
+    const stats = garageStore.getEquippedStats();
+    vehicle.applyEquippedUpgrades(stats, refillFuel);
+    scoutVisual.setBrokenParts(vehicle.brokenParts, stats.lightBoostMul);
+    hud?.updateGarageCash(garageStore.data.cash);
+  };
+
   const applySpecialistRig = (rigId: SpecialistRigId) => {
     vehicle.setSpecialistRig(rigId);
     scoutVisual.setSpecialistRig(rigId);
@@ -199,7 +228,72 @@ async function bootstrap(): Promise<void> {
     scoutVisual.setBodyColor(col);
     mpRoom.setLocalColor(col);
     hud?.setRigSelectValue(rigId);
+    applyUpgradesToRig(false);
     soundEngine.playMechanicalClunk(210);
+  };
+
+  const garageDialog = new GarageDialogController(
+    garageDialogEl,
+    garageStore,
+    (refill) => applyUpgradesToRig(refill),
+    (rigId) => applySpecialistRig(rigId)
+  );
+
+  const launchTrial = (trialId: string, items: LoadoutItemId[]) => {
+    const res = trialManager.startTrial(trialId, items);
+    if (!res) return;
+    onFoot.forceExit(vehicle);
+    coopWinch.release();
+    breakaway.setLoadout(items);
+    breakaway.resetAllDamage(vehicle);
+    applyUpgradesToRig(true);
+    vehicle.teleport(res.spawnPose, true);
+    hud?.updateLoadoutBar(breakaway.slots, breakaway.activeSlotIndex);
+    hud?.appendChat('Trial', `Started ONE-SHOT: ${res.trial.name} (${res.trial.difficulty})`);
+    soundEngine.playMechanicalClunk(320);
+  };
+
+  const trialSetupDialog = new TrialSetupDialogController(trialDialogEl, (trialId, items) => {
+    launchTrial(trialId, items);
+  });
+
+  trialManager.onComplete = (trial, elapsed) => {
+    garageStore.awardTrialCompletion(trial.id, trial.cashReward, trial.xpReward);
+    if (trial.shortcutUnlockId) {
+      garageStore.unlockShortcut(trial.shortcutUnlockId);
+    }
+    hud?.updateGarageCash(garageStore.data.cash);
+    hud?.appendChat(
+      'VISTA',
+      `${trial.name} COMPLETED in ${elapsed.toFixed(1)}s! +$${trial.cashReward} & +${trial.xpReward} XP!`
+    );
+    soundEngine.playMechanicalClunk(540);
+  };
+
+  breakaway.onEventMessage = (msg) => {
+    hud?.appendChat('Rig', msg);
+    hud?.updateLoadoutBar(breakaway.slots, breakaway.activeSlotIndex);
+    const stats = garageStore.getEquippedStats();
+    scoutVisual.setBrokenParts(vehicle.brokenParts, stats.lightBoostMul);
+  };
+
+  const useActiveLoadoutItem = () => {
+    const res = breakaway.useActiveSlot(
+      vehicle,
+      roadblocks,
+      onFoot.active ? onFoot.pos : null,
+      (bPos) => {
+        mpRoom.sendWorldEvent({ kind: 'place_beacon', beacon: { x: bPos.x, y: bPos.y, z: bPos.z } });
+      },
+      (pPos) => {
+        mpRoom.sendWorldEvent({ kind: 'drill_pin', pin: { x: pPos.x, y: pPos.y, z: pPos.z } });
+      }
+    );
+    hud?.appendChat('Kit', res.message);
+    hud?.updateLoadoutBar(breakaway.slots, breakaway.activeSlotIndex);
+    const stats = garageStore.getEquippedStats();
+    scoutVisual.setBrokenParts(vehicle.brokenParts, stats.lightBoostMul);
+    if (res.used) soundEngine.playMechanicalClunk(380);
   };
 
   const toggleOnFootMode = (): boolean => {
@@ -218,12 +312,28 @@ async function bootstrap(): Promise<void> {
 
   roadblocks.onBlastCallback = (label, kind) => {
     const verb = kind === 'rockslide' ? 'blasted' : kind === 'timber' ? 'sawed clear' : 'bridged';
+    garageStore.unlockShortcut(`rb_${label.toLowerCase().replace(/\W+/g, '_')}`);
     hud?.appendChat('Trail', `${label} ${verb}!`);
     soundEngine.playMechanicalClunk(kind === 'rockslide' ? 95 : 220);
   };
 
   hud = new HudController({
     onOpenCalibration: () => calibrationDialog.open(),
+    onOpenGarage: () => garageDialog.open(vehicle.rigId),
+    onOpenTrialSetup: () => trialSetupDialog.open(),
+    onAbandonTrial: () => {
+      if (trialManager.activeTrial) {
+        const failedId = trialManager.activeTrial.id;
+        trialManager.abandonTrial();
+        hud.appendChat('Trial', 'One-Shot Trial ended — restarting from Trailhead.');
+        launchTrial(failedId, trialManager.lastLoadout);
+      }
+    },
+    onSelectLoadoutSlot: (idx) => {
+      breakaway.selectSlot(idx);
+      hud.updateLoadoutBar(breakaway.slots, breakaway.activeSlotIndex);
+    },
+    onUseActiveLoadout: () => useActiveLoadoutItem(),
     onCycleCamera: () => {
       if (onFoot.active) return;
       const order: CameraMode[] = ['chase', 'cockpit', 'hood', 'fender_left', 'fender_right'];
@@ -301,7 +411,10 @@ async function bootstrap(): Promise<void> {
     onSendChat: (text) => mpRoom.sendChat(text),
   });
   hud.setCallsignValue(mpRoom.getCallsign());
+  breakaway.setLoadout(['repair_kit', 'fuel_can', 'air_jack']);
+  hud.updateLoadoutBar(breakaway.slots, breakaway.activeSlotIndex);
   applySpecialistRig('driller');
+  applyUpgradesToRig(true);
   if (initialRoomParam) {
     mpRoom.joinRoom(initialRoomParam, true);
   }
@@ -352,7 +465,20 @@ async function bootstrap(): Promise<void> {
     setSpecialistRig: (rigId) => applySpecialistRig(rigId),
     toggleOnFoot: () => toggleOnFootMode(),
     getRoadblockStates: () => roadblocks.getRoadblockStates(),
-    teleportToZone: (zone) => teleportToZone(zone),
+    openGarage: () => garageDialog.open(vehicle.rigId),
+    openTrialSetup: () => trialSetupDialog.open(),
+    startTrialWithLoadout: (trialId, items) => launchTrial(trialId, items),
+    abandonTrial: () => {
+      if (trialManager.activeTrial) {
+        const failedId = trialManager.activeTrial.id;
+        trialManager.abandonTrial();
+        launchTrial(failedId, trialManager.lastLoadout);
+      }
+    },
+    triggerCrashTest: () => {
+      breakaway.inflictCrashOrRoll('Severe Impact', vehicle, garageStore.getEquippedStats().skidArmorProtection);
+    },
+    teleportToZone: (zone) => teleportToZone(zone, true),
     setRange: (range) => {
       vehicle.drivetrain.range = range;
     },
@@ -429,6 +555,14 @@ async function bootstrap(): Promise<void> {
       teleportToZone(lastZone);
     }
 
+    if (input.cycleItemPressed) {
+      breakaway.cycleActiveSlot();
+      hud.updateLoadoutBar(breakaway.slots, breakaway.activeSlotIndex);
+    }
+    if (input.useItemPressed) {
+      useActiveLoadoutItem();
+    }
+
     if (input.cycleTimePressed) {
       const order: TimeOfDayPreset[] = ['morning', 'noon', 'sunset', 'dusk', 'night', 'cycle'];
       const next = order[(order.indexOf(atmosphere.preset) + 1) % order.length];
@@ -465,7 +599,11 @@ async function bootstrap(): Promise<void> {
     const velVec = new THREE.Vector3(linVel.x, linVel.y, linVel.z);
 
     const isDark = atmosphere.isDarkForLights();
+    const eqStats = garageStore.getEquippedStats();
     const activeFuse = roadblocks.update(rawDt, timeSec, isDark);
+    breakaway.update(rawDt, vehicle, eqStats.skidArmorProtection, onFoot.active);
+    const trialSnap = trialManager.update(rawDt, timeSec, pos);
+    hud.updateTrialHud(trialSnap);
 
     const footResult = onFoot.update(
       rawDt,
@@ -497,6 +635,11 @@ async function bootstrap(): Promise<void> {
             mpRoom.sendWorldEvent({ kind: 'place_beacon', beacon: rec });
             soundEngine.playMechanicalClunk(560);
           }
+        },
+        nearestDroppedCrateLabel: breakaway.getNearestDroppedCrateLabel(onFoot.pos),
+        onCollectDroppedCrate: () => {
+          breakaway.tryCollectNearestCrate(onFoot.pos);
+          soundEngine.playMechanicalClunk(480);
         },
         onFlipPeer: (targetId, ix, iy, iz, ax, ay, az) => {
           mpRoom.sendWinchImpulse(targetId, ix, iy, iz, ax, ay, az);
@@ -549,6 +692,13 @@ async function bootstrap(): Promise<void> {
       !onFoot.active && input.winchSlackHeld,
       (targetId, ix, iy, iz, ax, ay, az) => {
         mpRoom.sendWinchImpulse(targetId, ix, iy, iz, ax, ay, az);
+      },
+      {
+        maxRangeM: eqStats.winchMaxRangeM,
+        pullMul: eqStats.winchPullMul,
+        autonomous: eqStats.autonomousWinch,
+        bumperBroken: vehicle.brokenParts.includes('front_bumper'),
+        snatchBlockActive: breakaway.snatchBlockActive,
       }
     );
     hud.updateWinchStatus(winchStatus);

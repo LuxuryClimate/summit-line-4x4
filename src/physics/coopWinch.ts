@@ -15,7 +15,21 @@ export interface WinchHudStatus {
   canAttachLabel: string | null;
 }
 
-const MAX_WINCH_RANGE_M = 28;
+export interface WinchConfigOverrides {
+  maxRangeM: number;
+  pullMul: number;
+  autonomous: boolean;
+  bumperBroken: boolean;
+  snatchBlockActive: boolean;
+}
+
+const DEFAULT_WINCH_CFG: WinchConfigOverrides = {
+  maxRangeM: 28,
+  pullMul: 1.0,
+  autonomous: false,
+  bumperBroken: false,
+  snatchBlockActive: false,
+};
 const FAIRLEAD_LOCAL = new THREE.Vector3(0, 0.02, -2.02);
 
 /**
@@ -65,7 +79,8 @@ export class CoopWinchController {
   private findBestCandidate(
     fairleadWorld: THREE.Vector3,
     remotes: RemotePlayerManager,
-    anchors: WinchAnchorPoint[]
+    anchors: WinchAnchorPoint[],
+    maxRangeM: number
   ):
     | { kind: 'peer'; peerId: string; label: string; pos: THREE.Vector3; dist: number }
     | { kind: 'anchor'; anchor: WinchAnchorPoint; label: string; pos: THREE.Vector3; dist: number }
@@ -74,7 +89,7 @@ export class CoopWinchController {
     for (const r of remotes.getRemoteList()) {
       const hook = new THREE.Vector3(0, 0.45, 0).applyQuaternion(r.quat).add(r.pos);
       const dist = fairleadWorld.distanceTo(hook);
-      if (dist <= MAX_WINCH_RANGE_M && (!bestPeer || dist < bestPeer.dist)) {
+      if (dist <= maxRangeM && (!bestPeer || dist < bestPeer.dist)) {
         bestPeer = { peerId: r.peerId, name: r.name, pos: hook, dist };
       }
     }
@@ -92,7 +107,7 @@ export class CoopWinchController {
     for (const a of anchors) {
       const p = new THREE.Vector3(a.x, a.y, a.z);
       const dist = fairleadWorld.distanceTo(p);
-      if (dist <= MAX_WINCH_RANGE_M && (!bestAnchor || dist < bestAnchor.dist)) {
+      if (dist <= maxRangeM && (!bestAnchor || dist < bestAnchor.dist)) {
         bestAnchor = { anchor: a, pos: p, dist };
       }
     }
@@ -125,7 +140,8 @@ export class CoopWinchController {
       ax: number,
       ay: number,
       az: number
-    ) => void
+    ) => void,
+    cfg: WinchConfigOverrides = DEFAULT_WINCH_CFG
   ): WinchHudStatus {
     const pos = vehicle.getPosition();
     const quat = vehicle.getQuaternion();
@@ -135,7 +151,7 @@ export class CoopWinchController {
       if (this.attachedType !== 'none') {
         this.release();
       } else {
-        const cand = this.findBestCandidate(fairleadWorld, remotes, anchors);
+        const cand = this.findBestCandidate(fairleadWorld, remotes, anchors, cfg.maxRangeM);
         if (cand) {
           if (cand.kind === 'peer') {
             this.attachedType = 'peer';
@@ -153,7 +169,7 @@ export class CoopWinchController {
     }
 
     if (this.attachedType === 'none') {
-      const preview = this.findBestCandidate(fairleadWorld, remotes, anchors);
+      const preview = this.findBestCandidate(fairleadWorld, remotes, anchors, cfg.maxRangeM);
       return {
         attached: false,
         targetLabel: '',
@@ -195,7 +211,7 @@ export class CoopWinchController {
 
     const delta = this.targetWorldPos.clone().sub(fairleadWorld);
     const dist = delta.length();
-    if (dist > MAX_WINCH_RANGE_M + 10) {
+    if (dist > cfg.maxRangeM + 10) {
       this.release();
       return {
         attached: false,
@@ -210,19 +226,24 @@ export class CoopWinchController {
       };
     }
 
-    if (reelHeld) {
-      this.cableLength = Math.max(1.8, this.cableLength - dt * 4.8);
+    const canPowerReel = !vehicle.drivetrain.stalled || cfg.autonomous;
+    if (reelHeld && canPowerReel) {
+      this.cableLength = Math.max(1.8, this.cableLength - dt * 4.8 * (cfg.bumperBroken ? 0.65 : 1.0));
     } else if (slackHeld) {
-      this.cableLength = Math.min(MAX_WINCH_RANGE_M + 4, this.cableLength + dt * 5.2);
+      this.cableLength = Math.min(cfg.maxRangeM + 4, this.cableLength + dt * 5.2);
     }
 
     const dir = dist > 0.01 ? delta.clone().divideScalar(dist) : new THREE.Vector3(0, 0, -1);
     let tensionN = 0;
 
-    if (dist > this.cableLength || reelHeld) {
+    if (dist > this.cableLength || (reelHeld && canPowerReel)) {
       const stretch = Math.max(0, dist - this.cableLength);
-      const reelAssist = reelHeld ? 16500 : 0;
-      const pullN = Math.min(34000, stretch * 18500 + reelAssist);
+      const totalMul =
+        cfg.pullMul *
+        (cfg.snatchBlockActive ? 1.8 : 1.0) *
+        (cfg.bumperBroken ? 0.65 : 1.0);
+      const reelAssist = reelHeld && canPowerReel ? 16500 * totalMul : 0;
+      const pullN = Math.min(58000, stretch * 18500 * totalMul + reelAssist);
       tensionN = pullN;
 
       // Apply local winch pull impulse at fairlead

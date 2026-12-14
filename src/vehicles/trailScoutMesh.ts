@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { SpecialistRigId, VehicleTelemetry, WheelId } from '../types';
+import type { BreakawayPartId, SpecialistRigId, VehicleTelemetry, WheelId } from '../types';
 import { SURFACES } from '../physics/surfaces';
 import { Vehicle4x4, WHEEL_RADIUS } from '../physics/vehicle4x4';
 import { SPECIALIST_RIGS } from './specialistRigs';
@@ -172,6 +172,10 @@ export class TrailScoutVisual {
   private readonly paintMat: THREE.MeshPhysicalMaterial;
   private readonly rigKits = new Map<SpecialistRigId, THREE.Mesh>();
   private currentRigId: SpecialistRigId = 'driller';
+  private lightBoostMul = 1.0;
+  private lightsBroken = false;
+  private readonly frontBumperMesh: THREE.Mesh;
+  private readonly roofPodMesh: THREE.Mesh;
   private readonly wheelSteerGroups = new Map<WheelId, THREE.Group>();
   private readonly wheelSpinMeshes = new Map<WheelId, THREE.Group>();
 
@@ -391,10 +395,11 @@ export class TrailScoutVisual {
       pushPart(amberParts, markerGeo, [hx * 1.38, 0.21, -1.81]);
     }
 
-    // Steel Winch Bumper, Skid, Winch Drum & Cable, Shackles, Rear Bumper
-    pushPart(steelParts, new RoundedBoxGeometry(1.62, 0.18, 0.28, 1, 0.03), [0, -0.02, -1.92]);
+    // Steel Winch Bumper (isolatable breakaway part!), Skid, Winch Drum & Cable, Shackles, Rear Bumper
+    const frontBumperParts: THREE.BufferGeometry[] = [];
+    pushPart(frontBumperParts, new RoundedBoxGeometry(1.62, 0.18, 0.28, 1, 0.03), [0, -0.02, -1.92]);
+    pushPart(frontBumperParts, new THREE.TorusGeometry(0.36, 0.032, 6, 14, Math.PI), [0, 0.06, -1.96], [0.28, 0, 0]);
     pushPart(skidParts, new RoundedBoxGeometry(1.18, 0.05, 0.44, 1, 0.015), [0, -0.14, -1.76], [-0.48, 0, 0]);
-    pushPart(steelParts, new THREE.TorusGeometry(0.36, 0.032, 6, 14, Math.PI), [0, 0.06, -1.96], [0.28, 0, 0]);
     pushPart(compositeParts, new RoundedBoxGeometry(0.46, 0.15, 0.18, 1, 0.02), [0, 0.09, -1.9]);
     const coilGeo = new THREE.TorusGeometry(0.058, 0.012, 5, 12);
     for (let c = -3; c <= 3; c++) {
@@ -477,7 +482,8 @@ export class TrailScoutVisual {
     addBatch(amberParts, amberMat, false, false);
     addBatch(glassParts, glassMat, false, false);
     addBatch(headlightParts, this.headlightMat, false, false);
-    addBatch(roofPodParts, this.roofLedMat, false, false);
+    this.roofPodMesh = addBatch(roofPodParts, this.roofLedMat, false, false);
+    this.frontBumperMesh = addBatch(frontBumperParts, steelMat, true, false);
     addBatch(brakeParts, this.brakeLightMat, false, false);
     addBatch(reverseParts, this.reverseLightMat, false, false);
 
@@ -690,6 +696,17 @@ export class TrailScoutVisual {
     }
   }
 
+  setBrokenParts(broken: BreakawayPartId[], lightBoostMul = 1.0): void {
+    this.lightBoostMul = lightBoostMul;
+    this.frontBumperMesh.visible = !broken.includes('front_bumper');
+    this.lightsBroken = broken.includes('roof_lights');
+    this.roofPodMesh.visible = !this.lightsBroken;
+    if (this.currentRigId === 'pioneer') {
+      const kit = this.rigKits.get('pioneer');
+      if (kit) kit.visible = !broken.includes('snorkel');
+    }
+  }
+
   private buildWheelMesh(radius: number, width: number, castShadow: boolean): THREE.Group {
     const grp = new THREE.Group();
     const rubberMat = new THREE.MeshStandardMaterial({
@@ -812,9 +829,9 @@ export class TrailScoutVisual {
     }
 
     // Dynamic Lighting & Contact Shadow
-    const lightsOn = telemetry.headlightsOn;
+    const lightsOn = telemetry.headlightsOn && !this.lightsBroken;
     const nightActive = lightsOn && isDarkForLights;
-    const lightMul = SPECIALIST_RIGS[this.currentRigId].spotLightMul;
+    const lightMul = SPECIALIST_RIGS[this.currentRigId].spotLightMul * this.lightBoostMul;
     this.forwardSpot.visible = nightActive;
     this.forwardSpot.distance = 76 * lightMul;
     this.forwardSpot.intensity = nightActive ? 105 * lightMul : 0;
@@ -822,8 +839,8 @@ export class TrailScoutVisual {
     this.underbodyRockLight.visible = nightActive;
     this.underbodyRockLight.intensity = nightActive ? 3.5 * lightMul : 0;
 
-    this.headlightMat.emissiveIntensity = lightsOn ? 2.4 : 0.08;
-    this.roofLedMat.emissiveIntensity = lightsOn ? 2.6 : 0.08;
+    this.headlightMat.emissiveIntensity = telemetry.headlightsOn ? (this.lightsBroken ? 0.35 : 2.4) : 0.08;
+    this.roofLedMat.emissiveIntensity = lightsOn ? 2.6 * Math.min(1.6, this.lightBoostMul) : 0.08;
     this.beamMat.uniforms['uIntensity'].value = nightActive ? 0.95 : 0.0;
     this.beamMesh.visible = nightActive;
 

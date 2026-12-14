@@ -8,7 +8,7 @@ export interface DrivetrainOutput {
   gearLabel: string;
   clutchEngagement: number;
   stalled: boolean;
-  stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded';
+  stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded' | 'out_of_fuel';
   starterCranking: boolean;
   effectiveThrottle: number;
   effectiveBrake: number;
@@ -61,11 +61,15 @@ export class DrivetrainController {
   gear = 1;
   rpm = IDLE_RPM;
   stalled = false;
-  stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded' = '';
+  stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded' | 'out_of_fuel' = '';
   clutchEngagement = 1;
   starterCranking = false;
   maxWaterDepthM = 1.05;
   lowRangeRatio = 2.72;
+  fuelLiters = 45;
+  fuelCapacityLiters = 45;
+  engineTorqueMul = 1.0;
+  snorkelDamaged = false;
 
   private reverseHoldTimer = 0;
   private forwardHoldTimer = 0;
@@ -125,6 +129,9 @@ export class DrivetrainController {
   }
 
   forceRestart(): void {
+    if (this.fuelLiters <= 0) {
+      this.fuelLiters = Math.max(8, this.fuelCapacityLiters * 0.35);
+    }
     this.stalled = false;
     this.stallReason = '';
     this.rpm = 950;
@@ -132,6 +139,20 @@ export class DrivetrainController {
     this.lugTimer = 0;
     this.starterHoldTimer = 0;
     this.starterCranking = false;
+  }
+
+  setFuelTank(capacityLiters: number, refill = false): void {
+    this.fuelCapacityLiters = capacityLiters;
+    if (refill || this.fuelLiters > capacityLiters) {
+      this.fuelLiters = capacityLiters;
+    }
+  }
+
+  refuel(liters: number): void {
+    this.fuelLiters = clamp(this.fuelLiters + liters, 0, this.fuelCapacityLiters);
+    if (this.stalled && this.stallReason === 'out_of_fuel' && this.fuelLiters > 0.2) {
+      this.forceRestart();
+    }
   }
 
   step(
@@ -144,9 +165,10 @@ export class DrivetrainController {
   ): DrivetrainOutput {
     this.shiftCooldown = Math.max(0, this.shiftCooldown - dt);
 
-    // Hazard checks: Rollover (> 84 deg) & Deep Water Flood (> maxWaterDepthM for 1.5s)
+    // Hazard checks: Rollover (> 84 deg), Deep Water Flood & Out-of-Fuel
     const isRolledOver = tiltDeg > 84;
-    if (waterDepthM > this.maxWaterDepthM) {
+    const effWaterLimit = this.snorkelDamaged ? Math.min(this.maxWaterDepthM, 0.95) : this.maxWaterDepthM;
+    if (waterDepthM > effWaterLimit) {
       this.floodTimer += dt;
     } else {
       this.floodTimer = Math.max(0, this.floodTimer - dt * 1.5);
@@ -154,7 +176,16 @@ export class DrivetrainController {
     const isFlooded = this.floodTimer > 1.5;
 
     if (!this.stalled) {
-      if (isRolledOver) {
+      const burnRate =
+        0.002 +
+        Math.max(input.throttle, input.brake > 0.1 && this.gear === -1 ? input.brake : 0) *
+          0.022 *
+          (this.range === '4L' ? 1.45 : 1.0);
+      this.fuelLiters = Math.max(0, this.fuelLiters - burnRate * dt);
+      if (this.fuelLiters <= 0) {
+        this.stalled = true;
+        this.stallReason = 'out_of_fuel';
+      } else if (isRolledOver) {
         this.stalled = true;
         this.stallReason = 'rollover';
       } else if (isFlooded) {
@@ -168,8 +199,9 @@ export class DrivetrainController {
     if (this.stalled) {
       const canCrank =
         input.starterHeld &&
+        this.fuelLiters > 0.1 &&
         tiltDeg < 75 &&
-        waterDepthM < this.maxWaterDepthM &&
+        waterDepthM < effWaterLimit &&
         (this.mode !== 'h_pattern' || this.gear === 0 || input.clutch > 0.55);
 
       if (canCrank) {
@@ -329,7 +361,7 @@ export class DrivetrainController {
     let driveTorqueNm = 0;
     let engineBrakeTorqueNm = 0;
     if (this.gear !== 0 && this.clutchEngagement > 0.02) {
-      const baseEngineTorque = engineTorqueCurve(this.rpm) * effectiveThrottle;
+      const baseEngineTorque = engineTorqueCurve(this.rpm) * this.engineTorqueMul * effectiveThrottle;
       driveTorqueNm = baseEngineTorque * totalRatio * this.clutchEngagement;
 
       // Realistic engine braking when off-throttle in low gear (especially 4L + 1st)

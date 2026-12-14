@@ -2,9 +2,16 @@ import type { ProvingZoneId, SpecialistRigId, TimeOfDayPreset, VehicleTelemetry 
 import { SURFACES } from '../physics/surfaces';
 import type { RoomStatusState } from '../net/multiplayerRoom';
 import type { WinchHudStatus } from '../physics/coopWinch';
+import type { LoadoutSlotState } from '../physics/breakawaySystem';
+import type { TrialHudSnapshot } from '../world/trialManager';
 
 export interface HudCallbacks {
   onOpenCalibration: () => void;
+  onOpenGarage: () => void;
+  onOpenTrialSetup: () => void;
+  onAbandonTrial: () => void;
+  onSelectLoadoutSlot: (index: number) => void;
+  onUseActiveLoadout: () => void;
   onCycleCamera: () => void;
   onToggleFoot: () => void;
   onToggleDrone: () => void;
@@ -56,6 +63,14 @@ export class HudController {
   private readonly rLockEl = document.getElementById('hud-rlock')!;
   private readonly pitchEl = document.getElementById('hud-pitch')!;
   private readonly rollEl = document.getElementById('hud-roll')!;
+  private readonly fuelValEl = document.getElementById('hud-fuel-val')!;
+  private readonly fuelFillEl = document.getElementById('hud-fuel-fill')!;
+  private readonly damageBadgeEl = document.getElementById('hud-damage-badge')!;
+  private readonly garageBtnEl = document.getElementById('btn-open-garage')!;
+  private readonly trialSetupBtnEl = document.getElementById('btn-open-trial')!;
+  private readonly abandonTrialBtnEl = document.getElementById('btn-abandon-trial')!;
+  private readonly trialPillEl = document.getElementById('trial-status-pill')!;
+  private readonly loadoutBarEl = document.getElementById('hud-loadout-bar')!;
 
   private readonly rpmBarEl = document.getElementById('hud-rpm-fill')!;
   private readonly rpmValEl = document.getElementById('hud-rpm-val')!;
@@ -92,6 +107,19 @@ export class HudController {
     document.getElementById('btn-open-calibration')!.addEventListener('click', () => {
       callbacks.onOpenCalibration();
     });
+    this.garageBtnEl.addEventListener('click', () => {
+      callbacks.onOpenGarage();
+      this.garageBtnEl.blur();
+    });
+    this.trialSetupBtnEl.addEventListener('click', () => {
+      callbacks.onOpenTrialSetup();
+      this.trialSetupBtnEl.blur();
+    });
+    this.abandonTrialBtnEl.addEventListener('click', () => {
+      callbacks.onAbandonTrial();
+      this.abandonTrialBtnEl.blur();
+    });
+    this.hudLoadoutClickBind = callbacks;
     this.camBtnEl.addEventListener('click', () => {
       callbacks.onCycleCamera();
       this.camBtnEl.blur();
@@ -258,6 +286,43 @@ export class HudController {
     }
   }
 
+  private readonly hudLoadoutClickBind: HudCallbacks;
+
+  updateGarageCash(cash: number): void {
+    this.garageBtnEl.textContent = `Garage ($${cash.toLocaleString()})`;
+  }
+
+  updateTrialHud(snap: TrialHudSnapshot): void {
+    const running = snap.state === 'running';
+    this.trialPillEl.hidden = !running;
+    this.abandonTrialBtnEl.hidden = !running;
+    if (running) {
+      this.trialPillEl.textContent = `ONE-SHOT · CP ${snap.checkpointIndex}/${snap.totalCheckpoints} · ${snap.nextWaypointLabel} (${Math.round(snap.distanceM)}m)`;
+    }
+  }
+
+  updateLoadoutBar(slots: LoadoutSlotState[], activeIdx: number): void {
+    this.loadoutBarEl.innerHTML = '';
+    slots.forEach((slot, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `loadout-slot-btn ${idx === activeIdx ? 'active' : ''} ${slot.dropped ? 'dropped' : ''} ${slot.remaining <= 0 ? 'empty' : ''}`;
+      btn.textContent = slot.dropped
+        ? `${slot.shortTag} [DROPPED]`
+        : `${idx === activeIdx ? '[U] ' : ''}${slot.shortTag} (${slot.remaining})`;
+      btn.title = `${slot.name} — Click to select / use`;
+      btn.addEventListener('click', () => {
+        if (idx === activeIdx) {
+          this.hudLoadoutClickBind.onUseActiveLoadout();
+        } else {
+          this.hudLoadoutClickBind.onSelectLoadoutSlot(idx);
+        }
+        btn.blur();
+      });
+      this.loadoutBarEl.appendChild(btn);
+    });
+  }
+
   updateFootPrompt(text: string): void {
     if (!text) {
       this.footActionBannerEl.hidden = true;
@@ -299,6 +364,16 @@ export class HudController {
     this.rLockEl.classList.toggle('locked', t.rearDiffLocked);
     this.pitchEl.textContent = `${t.pitchDeg >= 0 ? '+' : ''}${Math.round(t.pitchDeg)}°`;
     this.rollEl.textContent = `${t.rollDeg >= 0 ? '+' : ''}${Math.round(t.rollDeg)}°`;
+    const fuelPct = Math.max(0, Math.min(100, (t.fuelLiters / Math.max(1, t.fuelCapacityLiters)) * 100));
+    this.fuelValEl.textContent = `FUEL ${t.fuelLiters.toFixed(1)} / ${t.fuelCapacityLiters} L`;
+    this.fuelFillEl.style.width = `${fuelPct.toFixed(1)}%`;
+
+    if (t.brokenParts.length > 0) {
+      this.damageBadgeEl.hidden = false;
+      this.damageBadgeEl.textContent = `DAMAGED: ${t.brokenParts.map((p) => p.replace('_', ' ').toUpperCase()).join(', ')}`;
+    } else {
+      this.damageBadgeEl.hidden = true;
+    }
 
     for (const w of t.wheels) {
       const wheelEl = document.getElementById(`schem-${w.id}`);
@@ -337,8 +412,9 @@ export class HudController {
     if (t.stalled) {
       const reasonMap = {
         clutch_lug: 'ENGINE LUGGED — Hold Clutch [Z] or Neutral + Hold [E] Starter',
-        rollover: 'VEHICLE ROLLED OVER — Press [Backspace] to Reset to Zone Start',
+        rollover: 'VEHICLE ROLLED OVER — Friend Flip [V], Air Jack [U], or Reset/End Trial',
         flooded: 'ENGINE FLOODED IN DEEP WATER — Press [Backspace] to Recover',
+        out_of_fuel: 'OUT OF FUEL — Use [U] Extra Fuel Jerry Can or End Trial',
         '': 'ENGINE STALLED — Hold [E] Starter to Crank',
       };
       this.stallReasonEl.textContent = reasonMap[t.stallReason];

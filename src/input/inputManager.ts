@@ -492,6 +492,8 @@ export class InputManager {
     const secondaryToolPressed = !modalOpen && this.justPressedKey('KeyR');
     const sprintHeld = !modalOpen && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
     const jumpPressed = !modalOpen && this.justPressedKey('Space');
+    const useItemPressed = !modalOpen && this.justPressedKey('KeyU');
+    const cycleItemPressed = !modalOpen && this.justPressedKey('KeyY');
 
     const droneMoveForward = modalOpen
       ? 0
@@ -537,6 +539,8 @@ export class InputManager {
       secondaryToolPressed,
       sprintHeld,
       jumpPressed,
+      useItemPressed,
+      cycleItemPressed,
       droneMoveForward,
       droneMoveRight,
       droneMoveUp,

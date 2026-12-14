@@ -84,6 +84,8 @@ export interface FootActionCallbacks {
   onClearRoadblock: (roadblockId: string) => void;
   onDrillWinchPin: (pos: THREE.Vector3) => void;
   onPlaceBeacon: (pos: THREE.Vector3) => void;
+  onCollectDroppedCrate?: () => void;
+  nearestDroppedCrateLabel?: string | null;
   onFlipPeer: (
     targetPeerId: string,
     ix: number,
@@ -312,7 +314,15 @@ export class OnFootController {
       }
     }
 
-    // C) Secondary tool [R]: Drill Winch Pin (Driller) or Drop Floodlight Beacon (Recon)
+    // C) Dropped Add-on Kit Crate Pickup [E]
+    if (cb.nearestDroppedCrateLabel) {
+      prompts.push(`[E] Pick Up Dropped ${cb.nearestDroppedCrateLabel}`);
+      if (input.interactPressed) {
+        cb.onCollectDroppedCrate?.();
+      }
+    }
+
+    // D) Secondary tool [R]: Drill Winch Pin (Driller) or Drop Floodlight Beacon (Recon)
     if (vehicle.rigId === 'driller') {
       prompts.push('[R] Drill Winch Pin');
       if (input.secondaryToolPressed) {
