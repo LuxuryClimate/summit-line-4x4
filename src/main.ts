@@ -5,14 +5,17 @@ import type {
   CameraMode,
   DriverInputState,
   ProvingZoneId,
+  SpecialistRigId,
   TimeOfDayPreset,
   TransmissionMode,
   VehicleTelemetry,
 } from './types';
 import { AtmosphereAndPost } from './graphics/atmosphereAndPost';
-import { createProvingGrounds } from './world/provingGrounds';
+import { createProvingGrounds, getTerrainHeight } from './world/provingGrounds';
+import { RoadblockManager, type RoadblockStateSummary } from './world/roadblocks';
 import { Vehicle4x4 } from './physics/vehicle4x4';
 import { TrailScoutVisual } from './vehicles/trailScoutMesh';
+import { SPECIALIST_RIGS } from './vehicles/specialistRigs';
 import { InputManager } from './input/inputManager';
 import { CameraRig } from './cameras/cameraRig';
 import { SoundEngine } from './audio/soundEngine';
@@ -21,6 +24,7 @@ import { CalibrationDialogController } from './ui/calibrationDialog';
 import { MultiplayerRoom, type RoomStatusState } from './net/multiplayerRoom';
 import { RemotePlayerManager } from './vehicles/remoteVehicle';
 import { CoopWinchController } from './physics/coopWinch';
+import { OnFootController } from './player/onFootController';
 
 declare global {
   interface Window {
@@ -29,6 +33,9 @@ declare global {
       setTestInputOverride: (override: Partial<DriverInputState> | null) => void;
       setTransmissionMode: (mode: TransmissionMode) => void;
       setCameraMode: (mode: CameraMode) => void;
+      setSpecialistRig: (rigId: SpecialistRigId) => void;
+      toggleOnFoot: () => boolean;
+      getRoadblockStates: () => RoadblockStateSummary[];
       teleportToZone: (zone: ProvingZoneId) => void;
       setRange: (range: '2H' | '4H' | '4L') => void;
       setDiffLocks: (front: boolean, rear: boolean) => void;
@@ -63,6 +70,7 @@ async function bootstrap(): Promise<void> {
   world.timestep = 1 / 120;
 
   const provingGrounds = createProvingGrounds(scene, world, renderer);
+  const roadblocks = new RoadblockManager(scene, world, provingGrounds.anchors, getTerrainHeight);
 
   const urlParams = new URLSearchParams(window.location.search);
   const initialRoomParam = urlParams.get('room') || '';
@@ -75,6 +83,7 @@ async function bootstrap(): Promise<void> {
   }
   const vehicle = new Vehicle4x4(world, basePose);
   const scoutVisual = new TrailScoutVisual(scene);
+  const onFoot = new OnFootController(scene);
   const remotePlayers = new RemotePlayerManager(scene, world);
   const coopWinch = new CoopWinchController(scene);
   const cameraRig = new CameraRig(scene, window.innerWidth / window.innerHeight);
@@ -91,6 +100,7 @@ async function bootstrap(): Promise<void> {
 
   const teleportToZone = (zone: ProvingZoneId) => {
     lastZone = zone;
+    onFoot.forceExit(vehicle);
     coopWinch.release();
     vehicle.teleport(provingGrounds.getTeleportPose(zone), true);
   };
@@ -167,11 +177,55 @@ async function bootstrap(): Promise<void> {
         true
       );
     },
+    onWorldEvent: (pkt) => {
+      if (pkt.kind === 'clear_roadblock' && pkt.roadblockId) {
+        roadblocks.triggerClearRoadblock(pkt.roadblockId, true);
+        soundEngine.playMechanicalClunk(190);
+      } else if (pkt.kind === 'drill_pin' && pkt.pin) {
+        roadblocks.drillWinchPin(new THREE.Vector3(pkt.pin.x, pkt.pin.y, pkt.pin.z));
+      } else if (pkt.kind === 'place_beacon' && pkt.beacon) {
+        roadblocks.placeBeacon(new THREE.Vector3(pkt.beacon.x, pkt.beacon.y, pkt.beacon.z));
+      } else if (pkt.kind === 'sync_snapshot' && pkt.snapshot) {
+        roadblocks.applySyncSnapshot(pkt.snapshot);
+      }
+    },
+    getWorldSnapshotForJoiner: () => roadblocks.getSyncSnapshot(),
   });
+
+  const applySpecialistRig = (rigId: SpecialistRigId) => {
+    vehicle.setSpecialistRig(rigId);
+    scoutVisual.setSpecialistRig(rigId);
+    const col = SPECIALIST_RIGS[rigId].defaultPaint;
+    scoutVisual.setBodyColor(col);
+    mpRoom.setLocalColor(col);
+    hud?.setRigSelectValue(rigId);
+    soundEngine.playMechanicalClunk(210);
+  };
+
+  const toggleOnFootMode = (): boolean => {
+    if (onFoot.active) {
+      const ok = onFoot.exitToVehicle(vehicle);
+      if (ok) soundEngine.playMechanicalClunk(260);
+      return !onFoot.active;
+    }
+    if (Math.abs(vehicle.getTelemetry().speedKmh) < 12 && !vehicle.droneActive) {
+      onFoot.enterFromVehicle(vehicle, world);
+      soundEngine.playMechanicalClunk(310);
+      return true;
+    }
+    return false;
+  };
+
+  roadblocks.onBlastCallback = (label, kind) => {
+    const verb = kind === 'rockslide' ? 'blasted' : kind === 'timber' ? 'sawed clear' : 'bridged';
+    hud?.appendChat('Trail', `${label} ${verb}!`);
+    soundEngine.playMechanicalClunk(kind === 'rockslide' ? 95 : 220);
+  };
 
   hud = new HudController({
     onOpenCalibration: () => calibrationDialog.open(),
     onCycleCamera: () => {
+      if (onFoot.active) return;
       const order: CameraMode[] = ['chase', 'cockpit', 'hood', 'fender_left', 'fender_right'];
       if (vehicle.droneActive) {
         vehicle.setCameraMode('chase');
@@ -180,11 +234,16 @@ async function bootstrap(): Promise<void> {
         vehicle.setCameraMode(order[(idx + 1) % order.length]);
       }
     },
+    onToggleFoot: () => {
+      toggleOnFootMode();
+    },
     onToggleDrone: () => {
+      onFoot.forceExit(vehicle);
       vehicle.setCameraMode(vehicle.droneActive ? 'chase' : 'drone');
     },
     onResetVehicle: () => teleportToZone(lastZone),
     onToggleMute: () => soundEngine.toggleMute(),
+    onRigChange: (rigId) => applySpecialistRig(rigId),
     onTeleportZone: (zone) => teleportToZone(zone),
     onCycleRange: () => {
       vehicle.drivetrain.cycleRange();
@@ -242,6 +301,7 @@ async function bootstrap(): Promise<void> {
     onSendChat: (text) => mpRoom.sendChat(text),
   });
   hud.setCallsignValue(mpRoom.getCallsign());
+  applySpecialistRig('driller');
   if (initialRoomParam) {
     mpRoom.joinRoom(initialRoomParam, true);
   }
@@ -289,6 +349,9 @@ async function bootstrap(): Promise<void> {
     setCameraMode: (mode) => {
       vehicle.setCameraMode(mode);
     },
+    setSpecialistRig: (rigId) => applySpecialistRig(rigId),
+    toggleOnFoot: () => toggleOnFootMode(),
+    getRoadblockStates: () => roadblocks.getRoadblockStates(),
     teleportToZone: (zone) => teleportToZone(zone),
     setRange: (range) => {
       vehicle.drivetrain.range = range;
@@ -329,6 +392,7 @@ async function bootstrap(): Promise<void> {
   let accumulator = 0;
   let netPoseAccum = 0;
   let netWorldAccum = 0;
+  let footCameraYaw = 0;
   let lastFrameMs = performance.now();
   let fpsFrameCount = 0;
   let fpsWindowStartMs = lastFrameMs;
@@ -341,7 +405,14 @@ async function bootstrap(): Promise<void> {
     const timeSec = nowMs / 1000;
 
     const input = inputManager.poll();
-    const toggleEv = vehicle.handleDiscreteToggles(input);
+    if (input.toggleFootPressed) {
+      toggleOnFootMode();
+    }
+    const toggleEv = vehicle.handleDiscreteToggles(
+      onFoot.active
+        ? { ...input, cycleCameraPressed: false, toggleDronePressed: false }
+        : input
+    );
     if (toggleEv.modeChanged) {
       inputManager.setTransmissionMode(toggleEv.modeChanged);
     }
@@ -393,16 +464,78 @@ async function bootstrap(): Promise<void> {
     const linVel = vehicle.chassisBody.linvel();
     const velVec = new THREE.Vector3(linVel.x, linVel.y, linVel.z);
 
-    const { droneSignalPct } = cameraRig.update(
-      vehicle.cameraMode,
-      pos,
-      quat,
-      velVec,
-      input,
+    const isDark = atmosphere.isDarkForLights();
+    const activeFuse = roadblocks.update(rawDt, timeSec, isDark);
+
+    const footResult = onFoot.update(
       rawDt,
-      timeSec
+      input,
+      footCameraYaw,
+      world,
+      vehicle,
+      remotePlayers,
+      roadblocks,
+      isDark,
+      {
+        onClearRoadblock: (id) => {
+          if (roadblocks.triggerClearRoadblock(id, false)) {
+            mpRoom.sendWorldEvent({ kind: 'clear_roadblock', roadblockId: id });
+            soundEngine.playMechanicalClunk(360);
+          }
+        },
+        onDrillWinchPin: (pinPos) => {
+          const rec = roadblocks.drillWinchPin(pinPos);
+          if (rec) {
+            mpRoom.sendWorldEvent({ kind: 'drill_pin', pin: rec });
+            hud.appendChat(mpRoom.getCallsign(), 'drilled a rock Winch Pin');
+            soundEngine.playMechanicalClunk(440);
+          }
+        },
+        onPlaceBeacon: (bPos) => {
+          const rec = roadblocks.placeBeacon(bPos);
+          if (rec) {
+            mpRoom.sendWorldEvent({ kind: 'place_beacon', beacon: rec });
+            soundEngine.playMechanicalClunk(560);
+          }
+        },
+        onFlipPeer: (targetId, ix, iy, iz, ax, ay, az) => {
+          mpRoom.sendWinchImpulse(targetId, ix, iy, iz, ax, ay, az);
+          soundEngine.playMechanicalClunk(185);
+        },
+      }
     );
-    vehicle.droneSignalPct = droneSignalPct;
+
+    if (onFoot.active) {
+      const { lookYaw } = cameraRig.updateOnFoot(onFoot.pos, input, rawDt);
+      footCameraYaw = lookYaw;
+      vehicle.droneSignalPct = 100;
+      hud.updateFootPrompt(footResult.promptText);
+    } else {
+      const { droneSignalPct } = cameraRig.update(
+        vehicle.cameraMode,
+        pos,
+        quat,
+        velVec,
+        input,
+        rawDt,
+        timeSec
+      );
+      vehicle.droneSignalPct = droneSignalPct;
+
+      // Also show dynamite fuse countdown or roadblock notice from inside the cab
+      const nearRb = roadblocks.findNearestRoadblock(pos, 7.5);
+      if (activeFuse) {
+        hud.updateFootPrompt(
+          `DYNAMITE DETONATING: ${activeFuse.label} (${activeFuse.fuseRemainingSec.toFixed(1)}s)`
+        );
+      } else if (nearRb) {
+        hud.updateFootPrompt(
+          `${nearRb.label} — Press [Enter] to exit & ${roadblocks.getActionLabel(nearRb.id)}`
+        );
+      } else {
+        hud.updateFootPrompt('');
+      }
+    }
 
     const telemetry = vehicle.getTelemetry();
 
@@ -411,20 +544,19 @@ async function bootstrap(): Promise<void> {
       vehicle,
       remotePlayers,
       provingGrounds.anchors,
-      input.winchTogglePressed,
-      input.winchReelHeld,
-      input.winchSlackHeld,
+      !onFoot.active && input.winchTogglePressed,
+      !onFoot.active && input.winchReelHeld,
+      !onFoot.active && input.winchSlackHeld,
       (targetId, ix, iy, iz, ax, ay, az) => {
         mpRoom.sendWinchImpulse(targetId, ix, iy, iz, ax, ay, az);
       }
     );
     hud.updateWinchStatus(winchStatus);
-    if (input.winchTogglePressed) {
+    if (!onFoot.active && input.winchTogglePressed) {
       soundEngine.playMechanicalClunk(310);
     }
 
-    const isDark = atmosphere.isDarkForLights();
-    atmosphere.update(rawDt, pos);
+    atmosphere.update(rawDt, onFoot.active ? onFoot.pos : pos);
 
     scoutVisual.update(
       vehicle,
@@ -444,6 +576,7 @@ async function bootstrap(): Promise<void> {
       netPoseAccum = 0;
       const ws = vehicle.getWheelVisualStates();
       mpRoom.broadcastPose({
+        rigId: vehicle.rigId,
         p: [pos.x, pos.y, pos.z],
         q: [quat.x, quat.y, quat.z, quat.w],
         wheels: ws.map((w) => ({
@@ -457,6 +590,9 @@ async function bootstrap(): Promise<void> {
         rv: telemetry.gear === -1,
         spd: telemetry.speedKmh,
         winch: coopWinch.getActiveTargetWorld(),
+        foot: onFoot.active
+          ? { p: [onFoot.pos.x, onFoot.pos.y, onFoot.pos.z], yaw: onFoot.yawRad }
+          : null,
       });
     }
 

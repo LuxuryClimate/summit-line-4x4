@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { WheelId } from '../types';
+import type { SpecialistRigId, WheelId } from '../types';
 import { TrailScoutVisual } from './trailScoutMesh';
+import { buildDriverFigureGroup } from '../player/onFootController';
 
 export interface RemotePosePacket {
   type: 'pose';
   peerId: string;
   name: string;
   colorHex: number;
+  rigId?: SpecialistRigId;
   p: [number, number, number];
   q: [number, number, number, number];
   wheels: Array<{
@@ -21,13 +23,16 @@ export interface RemotePosePacket {
   rv: boolean;
   spd: number;
   winch?: { tx: number; ty: number; tz: number } | null;
+  foot?: { p: [number, number, number]; yaw: number } | null;
 }
 
 interface RemotePeerEntry {
   peerId: string;
   name: string;
   colorHex: number;
+  rigId: SpecialistRigId;
   visual: TrailScoutVisual;
+  footGroup: THREE.Group;
   nameSprite: THREE.Sprite;
   winchLine: THREE.Line;
   colliderBody: RAPIER.RigidBody;
@@ -46,6 +51,8 @@ interface RemotePeerEntry {
   reversing: boolean;
   speedKmh: number;
   winchTarget: THREE.Vector3 | null;
+  footPos: THREE.Vector3 | null;
+  footYaw: number;
   lastHeardMs: number;
 }
 
@@ -116,6 +123,12 @@ export class RemotePlayerManager {
     if (!entry) {
       const visual = new TrailScoutVisual(this.scene);
       visual.setBodyColor(pkt.colorHex);
+      const rigId: SpecialistRigId = pkt.rigId ?? 'driller';
+      visual.setSpecialistRig(rigId);
+
+      const footFig = buildDriverFigureGroup(pkt.colorHex);
+      footFig.group.visible = false;
+      this.scene.add(footFig.group);
 
       const nameSprite = createCallsignSprite(pkt.name, pkt.colorHex);
       this.scene.add(nameSprite);
@@ -149,7 +162,9 @@ export class RemotePlayerManager {
         peerId: pkt.peerId,
         name: pkt.name,
         colorHex: pkt.colorHex,
+        rigId,
         visual,
+        footGroup: footFig.group,
         nameSprite,
         winchLine,
         colliderBody,
@@ -163,6 +178,8 @@ export class RemotePlayerManager {
         reversing: pkt.rv,
         speedKmh: pkt.spd,
         winchTarget: null,
+        footPos: null,
+        footYaw: 0,
         lastHeardMs: performance.now(),
       };
       this.peers.set(pkt.peerId, entry);
@@ -182,6 +199,12 @@ export class RemotePlayerManager {
       entry.visual.setBodyColor(pkt.colorHex);
     }
 
+    const nextRig: SpecialistRigId = pkt.rigId ?? 'driller';
+    if (entry.rigId !== nextRig) {
+      entry.rigId = nextRig;
+      entry.visual.setSpecialistRig(nextRig);
+    }
+
     entry.targetPos.set(pkt.p[0], pkt.p[1], pkt.p[2]);
     entry.targetQuat.set(pkt.q[0], pkt.q[1], pkt.q[2], pkt.q[3]);
     entry.headlightsOn = pkt.hl;
@@ -191,6 +214,10 @@ export class RemotePlayerManager {
     entry.winchTarget = pkt.winch
       ? new THREE.Vector3(pkt.winch.tx, pkt.winch.ty, pkt.winch.tz)
       : null;
+    entry.footPos = pkt.foot
+      ? new THREE.Vector3(pkt.foot.p[0], pkt.foot.p[1], pkt.foot.p[2])
+      : null;
+    entry.footYaw = pkt.foot?.yaw ?? 0;
     entry.lastHeardMs = performance.now();
 
     entry.targetWheels = pkt.wheels.map((w) => ({
@@ -205,6 +232,7 @@ export class RemotePlayerManager {
     const entry = this.peers.get(peerId);
     if (!entry) return;
     entry.visual.dispose();
+    this.scene.remove(entry.footGroup);
     this.scene.remove(entry.nameSprite);
     entry.nameSprite.material.map?.dispose();
     entry.nameSprite.material.dispose();
@@ -286,7 +314,15 @@ export class RemotePlayerManager {
         isDark
       );
 
-      entry.nameSprite.position.set(entry.smoothPos.x, entry.smoothPos.y + 1.85, entry.smoothPos.z);
+      if (entry.footPos) {
+        entry.footGroup.visible = true;
+        entry.footGroup.position.copy(entry.footPos);
+        entry.footGroup.rotation.y = entry.footYaw;
+        entry.nameSprite.position.set(entry.footPos.x, entry.footPos.y + 2.05, entry.footPos.z);
+      } else {
+        entry.footGroup.visible = false;
+        entry.nameSprite.position.set(entry.smoothPos.x, entry.smoothPos.y + 1.85, entry.smoothPos.z);
+      }
 
       if (entry.winchTarget) {
         const fairlead = new THREE.Vector3(0, 0.02, -2.02)

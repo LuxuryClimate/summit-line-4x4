@@ -486,6 +486,12 @@ export class InputManager {
       (this.justPressedKey('KeyG') || this.wasBoundButtonJustPressed('quickWinch', pads));
     const winchReelHeld = !modalOpen && this.keys.has('KeyV');
     const winchSlackHeld = !modalOpen && this.keys.has('KeyB');
+    const toggleFootPressed =
+      !modalOpen && (this.justPressedKey('Enter') || this.justPressedKey('NumpadEnter'));
+    const interactPressed = !modalOpen && this.justPressedKey('KeyE');
+    const secondaryToolPressed = !modalOpen && this.justPressedKey('KeyR');
+    const sprintHeld = !modalOpen && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    const jumpPressed = !modalOpen && this.justPressedKey('Space');
 
     const droneMoveForward = modalOpen
       ? 0
@@ -526,6 +532,11 @@ export class InputManager {
       winchTogglePressed,
       winchReelHeld,
       winchSlackHeld,
+      toggleFootPressed,
+      interactPressed,
+      secondaryToolPressed,
+      sprintHeld,
+      jumpPressed,
       droneMoveForward,
       droneMoveRight,
       droneMoveUp,

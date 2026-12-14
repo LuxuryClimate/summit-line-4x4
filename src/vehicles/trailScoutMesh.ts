@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { VehicleTelemetry, WheelId } from '../types';
+import type { SpecialistRigId, VehicleTelemetry, WheelId } from '../types';
 import { SURFACES } from '../physics/surfaces';
 import { Vehicle4x4, WHEEL_RADIUS } from '../physics/vehicle4x4';
+import { SPECIALIST_RIGS } from './specialistRigs';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -135,12 +136,42 @@ function createBeamMaterial(): THREE.ShaderMaterial {
   });
 }
 
+function pushColoredPart(
+  bucket: THREE.BufferGeometry[],
+  geo: THREE.BufferGeometry,
+  pos: [number, number, number],
+  colorHex: number,
+  rot: [number, number, number] = [0, 0, 0],
+  scale: [number, number, number] = [1, 1, 1]
+): void {
+  _tmpPos.set(pos[0], pos[1], pos[2]);
+  _tmpEuler.set(rot[0], rot[1], rot[2]);
+  _tmpQuat.setFromEuler(_tmpEuler);
+  _tmpScale.set(scale[0], scale[1], scale[2]);
+  _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
+
+  const g = toNormalizedNonIndexed(geo);
+  g.applyMatrix4(_tmpMat4);
+  const count = g.attributes.position.count;
+  const col = new THREE.Color(colorHex);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  bucket.push(g);
+}
+
 export class TrailScoutVisual {
   readonly root = new THREE.Group();
   readonly chassisGroup = new THREE.Group();
 
   private readonly scene: THREE.Scene;
   private readonly paintMat: THREE.MeshPhysicalMaterial;
+  private readonly rigKits = new Map<SpecialistRigId, THREE.Mesh>();
+  private currentRigId: SpecialistRigId = 'driller';
   private readonly wheelSteerGroups = new Map<WheelId, THREE.Group>();
   private readonly wheelSpinMeshes = new Map<WheelId, THREE.Group>();
 
@@ -450,6 +481,53 @@ export class TrailScoutVisual {
     addBatch(brakeParts, this.brakeLightMat, false, false);
     addBatch(reverseParts, this.reverseLightMat, false, false);
 
+    // Merged Specialist Roof / Utility Kits (1 draw call for whichever rig is active)
+    const kitMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.45,
+      metalness: 0.45,
+    });
+    const addKit = (id: SpecialistRigId, parts: THREE.BufferGeometry[]) => {
+      const m = new THREE.Mesh(mergeGeometries(parts, false)!, kitMat);
+      m.castShadow = true;
+      m.visible = id === this.currentRigId;
+      this.chassisGroup.add(m);
+      this.rigKits.set(id, m);
+    };
+
+    // Driller: Rear pneumatic drill mast + red roof dynamite crate
+    const drillerParts: THREE.BufferGeometry[] = [];
+    pushColoredPart(drillerParts, new THREE.BoxGeometry(0.18, 0.95, 0.18), [0, 0.88, 1.48], 0xf59e0b);
+    pushColoredPart(drillerParts, new THREE.CylinderGeometry(0.04, 0.015, 0.72, 8), [0, 0.65, 1.66], 0xe2e8f0, [0.35, 0, 0]);
+    pushColoredPart(drillerParts, new THREE.BoxGeometry(0.68, 0.24, 0.54), [0.22, 1.06, 0.42], 0xdc2626);
+    pushColoredPart(drillerParts, new THREE.BoxGeometry(0.55, 0.18, 0.22), [-0.3, 1.04, 0.42], 0xfacc15);
+    addKit('driller', drillerParts);
+
+    // Forestry: Steel A-pillar limb risers + orange chainsaw roof box
+    const forestryParts: THREE.BufferGeometry[] = [];
+    pushColoredPart(forestryParts, new THREE.CylinderGeometry(0.018, 0.018, 1.35, 6), [-0.74, 0.74, -1.05], 0x334155, [-0.95, 0, 0]);
+    pushColoredPart(forestryParts, new THREE.CylinderGeometry(0.018, 0.018, 1.35, 6), [0.74, 0.74, -1.05], 0x334155, [-0.95, 0, 0]);
+    pushColoredPart(forestryParts, new THREE.BoxGeometry(0.75, 0.22, 0.48), [0, 1.05, 0.35], 0xea580c);
+    pushColoredPart(forestryParts, new THREE.BoxGeometry(0.14, 0.08, 0.68), [-0.46, 1.02, 0.35], 0xcbd5e1);
+    addKit('forestry', forestryParts);
+
+    // Pioneer: Tall raised right-side Snorkel + twin-track alloy folding bridge on roof
+    const pioneerParts: THREE.BufferGeometry[] = [];
+    pushColoredPart(pioneerParts, new THREE.CylinderGeometry(0.06, 0.06, 0.92, 8), [0.85, 0.62, -0.58], 0x111827);
+    pushColoredPart(pioneerParts, new THREE.BoxGeometry(0.14, 0.14, 0.24), [0.85, 1.08, -0.62], 0x1e293b);
+    pushColoredPart(pioneerParts, new THREE.BoxGeometry(0.38, 0.14, 1.75), [-0.36, 1.04, 0.18], 0x94a3b8);
+    pushColoredPart(pioneerParts, new THREE.BoxGeometry(0.38, 0.14, 1.75), [0.36, 1.04, 0.18], 0x94a3b8);
+    addKit('pioneer', pioneerParts);
+
+    // Recon: Quad roof floodlight pod bar + glowing cyan sensor pod
+    const reconParts: THREE.BufferGeometry[] = [];
+    pushColoredPart(reconParts, new THREE.BoxGeometry(1.36, 0.12, 0.18), [0, 1.02, -0.35], 0x1e293b);
+    for (const px of [-0.48, -0.16, 0.16, 0.48]) {
+      pushColoredPart(reconParts, new THREE.CylinderGeometry(0.08, 0.07, 0.1, 8), [px, 1.04, -0.46], 0xe0f2fe, [Math.PI / 2, 0, 0]);
+    }
+    pushColoredPart(reconParts, new THREE.CylinderGeometry(0.09, 0.11, 0.16, 8), [0, 1.05, 0.55], 0x06b6d4);
+    addKit('recon', reconParts);
+
     // Tailgate Spare Wheel (no shadow cast to save extra shadow pass)
     const spareTire = this.buildWheelMesh(0.39, 0.26, false);
     spareTire.rotation.y = Math.PI / 2;
@@ -605,6 +683,13 @@ export class TrailScoutVisual {
     this.paintMat.color.setHex(hex);
   }
 
+  setSpecialistRig(rigId: SpecialistRigId): void {
+    this.currentRigId = rigId;
+    for (const [id, mesh] of this.rigKits) {
+      mesh.visible = id === rigId;
+    }
+  }
+
   private buildWheelMesh(radius: number, width: number, castShadow: boolean): THREE.Group {
     const grp = new THREE.Group();
     const rubberMat = new THREE.MeshStandardMaterial({
@@ -729,11 +814,13 @@ export class TrailScoutVisual {
     // Dynamic Lighting & Contact Shadow
     const lightsOn = telemetry.headlightsOn;
     const nightActive = lightsOn && isDarkForLights;
+    const lightMul = SPECIALIST_RIGS[this.currentRigId].spotLightMul;
     this.forwardSpot.visible = nightActive;
-    this.forwardSpot.intensity = nightActive ? 105 : 0;
+    this.forwardSpot.distance = 76 * lightMul;
+    this.forwardSpot.intensity = nightActive ? 105 * lightMul : 0;
 
     this.underbodyRockLight.visible = nightActive;
-    this.underbodyRockLight.intensity = nightActive ? 3.5 : 0;
+    this.underbodyRockLight.intensity = nightActive ? 3.5 * lightMul : 0;
 
     this.headlightMat.emissiveIntensity = lightsOn ? 2.4 : 0.08;
     this.roofLedMat.emissiveIntensity = lightsOn ? 2.6 : 0.08;

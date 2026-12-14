@@ -31,6 +31,7 @@ export type CameraMode =
   | 'drone';
 
 export type WheelId = 'FL' | 'FR' | 'RL' | 'RR';
+export type SpecialistRigId = 'driller' | 'forestry' | 'pioneer' | 'recon';
 
 export interface Vec3 {
   x: number;
@@ -72,6 +73,8 @@ export interface VehicleTelemetry {
   rollDeg: number;
   waterDepthM: number;
   activeSurface: SurfaceType;
+  rigId: SpecialistRigId;
+  onFoot: boolean;
   headlightsOn: boolean;
   wipersOn: boolean;
   cameraMode: CameraMode;
@@ -158,6 +161,11 @@ export interface DriverInputState {
   winchTogglePressed: boolean;
   winchReelHeld: boolean;
   winchSlackHeld: boolean;
+  toggleFootPressed: boolean;
+  interactPressed: boolean;
+  secondaryToolPressed: boolean;
+  sprintHeld: boolean;
+  jumpPressed: boolean;
   droneMoveForward: number; // -1..1
   droneMoveRight: number; // -1..1
   droneMoveUp: number; // -1..1

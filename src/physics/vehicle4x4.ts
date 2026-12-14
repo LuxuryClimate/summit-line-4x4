@@ -4,6 +4,7 @@ import type {
   CameraMode,
   DriverInputState,
   ProvingZoneId,
+  SpecialistRigId,
   SurfaceType,
   TransferRange,
   TransmissionMode,
@@ -13,6 +14,7 @@ import type {
 } from '../types';
 import { DrivetrainController } from './drivetrain';
 import { getSurfaceParams } from './surfaces';
+import { SPECIALIST_RIGS } from '../vehicles/specialistRigs';
 import { WATER_LEVEL_Y, classifySurface } from '../world/provingGrounds';
 
 function clamp(v: number, min: number, max: number): number {
@@ -75,6 +77,8 @@ export class Vehicle4x4 {
   cameraMode: CameraMode = 'chase';
   droneActive = false;
   droneSignalPct = 100;
+  rigId: SpecialistRigId = 'driller';
+  onFoot = false;
 
   private readonly world: RAPIER.World;
   private readonly wheels: InternalWheelState[];
@@ -162,6 +166,14 @@ export class Vehicle4x4 {
     }));
 
     this.syncPoseCache();
+    this.setSpecialistRig(this.rigId);
+  }
+
+  setSpecialistRig(rigId: SpecialistRigId): void {
+    this.rigId = rigId;
+    const spec = SPECIALIST_RIGS[rigId];
+    this.drivetrain.lowRangeRatio = spec.lowRangeRatio;
+    this.drivetrain.maxWaterDepthM = spec.maxWaterDepthM;
   }
 
   teleport(pose: { x: number; y: number; z: number; yawRad: number }, resetEngine = true): void {
@@ -195,7 +207,9 @@ export class Vehicle4x4 {
       shifted?: boolean;
     } = {};
 
-    const shiftEv = this.drivetrain.handleShiftInput(input);
+    const shiftEv = this.onFoot
+      ? this.drivetrain.handleShiftInput({ ...input, directGearPressed: null, shiftUpPressed: false, shiftDownPressed: false })
+      : this.drivetrain.handleShiftInput(input);
     if (shiftEv.modeChanged) events.modeChanged = shiftEv.modeChanged;
     if (shiftEv.shifted) events.shifted = true;
 
@@ -248,16 +262,17 @@ export class Vehicle4x4 {
   stepSubstep(subDt: number, input: DriverInputState): void {
     this.syncPoseCache();
 
-    // When Recon Spotter Drone is active, lock parking brake and neutralize throttle
-    const effectiveInput: DriverInputState = this.droneActive
-      ? {
-          ...input,
-          throttle: 0,
-          brake: 0.7,
-          handbrake: true,
-          steer: 0,
-        }
-      : input;
+    // When Recon Spotter Drone or On-Foot mode is active, lock parking brake and neutralize throttle
+    const effectiveInput: DriverInputState =
+      this.droneActive || this.onFoot
+        ? {
+            ...input,
+            throttle: 0,
+            brake: 0.85,
+            handbrake: true,
+            steer: 0,
+          }
+        : input;
 
     this.handbrake = effectiveInput.handbrake;
 
@@ -489,7 +504,9 @@ export class Vehicle4x4 {
 
     // --- 4. Tire Forces (Traction, Braking, Lateral Grip & Mud/Snow Sinkage Drag) ---
     // Note: -Z is forward, +X is right, +Y is up -> right turn (+steer) is negative rotation around +Y
-    const baseSteerAngle = -this.currentSteerSmoothed * MAX_STEER_RAD;
+    const rigSpec = SPECIALIST_RIGS[this.rigId];
+    const maxSteerRad = (rigSpec.maxSteerDeg * Math.PI) / 180;
+    const baseSteerAngle = -this.currentSteerSmoothed * maxSteerRad;
 
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
@@ -522,6 +539,8 @@ export class Vehicle4x4 {
       }
 
       const surf = getSurfaceParams(w.surface);
+      const gripBonus = rigSpec.surfaceGripBonus[w.surface] ?? 0;
+      const sinkMul = rigSpec.surfaceSinkageMul[w.surface] ?? 1.0;
 
       const mountWorld = this.tmpMountWorld
         .copy(w.config.localMount)
@@ -567,17 +586,19 @@ export class Vehicle4x4 {
       // Rolling resistance + Mud/Snow/Water sinkage drag
       if (Math.abs(vLong) > 0.05) {
         const rollN = w.normalLoadN * surf.rollingDrag;
-        const sinkN = surf.sinkageDrag * clamp(Math.abs(vLong) * 0.55 + 0.3, 0, 1.4);
+        const sinkN = surf.sinkageDrag * sinkMul * clamp(Math.abs(vLong) * 0.55 + 0.3, 0, 1.4);
         longForce += -Math.sign(vLong) * (rollN + sinkN);
       }
 
       // Lateral cornering force (softly damped near standstill to avoid jitter)
+      const effGripLat = surf.gripLat + gripBonus * 0.75;
+      const effGripLong = surf.gripLong + gripBonus;
       const latStiffness = Math.abs(vLat) < 0.18 ? 4.2 : 6.2;
-      let latForce = -vLat * latStiffness * w.normalLoadN * 0.18 * surf.gripLat;
+      let latForce = -vLat * latStiffness * w.normalLoadN * 0.18 * effGripLat;
 
       // Friction ellipse clamp
-      const maxLong = Math.max(50, w.normalLoadN * surf.gripLong);
-      const maxLat = Math.max(50, w.normalLoadN * surf.gripLat);
+      const maxLong = Math.max(50, w.normalLoadN * effGripLong);
+      const maxLat = Math.max(50, w.normalLoadN * effGripLat);
       const normMag = Math.hypot(longForce / maxLong, latForce / maxLat);
       let slipBoost = 0;
       if (normMag > 1.0) {
@@ -708,6 +729,8 @@ export class Vehicle4x4 {
       rollDeg: this.lastRollDeg,
       waterDepthM: this.lastWaterDepthM,
       activeSurface,
+      rigId: this.rigId,
+      onFoot: this.onFoot,
       headlightsOn: this.headlightsOn,
       wipersOn: this.wipersOn,
       cameraMode: this.cameraMode,

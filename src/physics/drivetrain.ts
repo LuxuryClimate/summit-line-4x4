@@ -64,6 +64,8 @@ export class DrivetrainController {
   stallReason: '' | 'clutch_lug' | 'rollover' | 'flooded' = '';
   clutchEngagement = 1;
   starterCranking = false;
+  maxWaterDepthM = 1.05;
+  lowRangeRatio = 2.72;
 
   private reverseHoldTimer = 0;
   private forwardHoldTimer = 0;
@@ -142,9 +144,9 @@ export class DrivetrainController {
   ): DrivetrainOutput {
     this.shiftCooldown = Math.max(0, this.shiftCooldown - dt);
 
-    // Hazard checks: Rollover (> 84 deg) & Deep Water Flood (> 1.05m for 1.5s)
+    // Hazard checks: Rollover (> 84 deg) & Deep Water Flood (> maxWaterDepthM for 1.5s)
     const isRolledOver = tiltDeg > 84;
-    if (waterDepthM > 1.05) {
+    if (waterDepthM > this.maxWaterDepthM) {
       this.floodTimer += dt;
     } else {
       this.floodTimer = Math.max(0, this.floodTimer - dt * 1.5);
@@ -167,7 +169,7 @@ export class DrivetrainController {
       const canCrank =
         input.starterHeld &&
         tiltDeg < 75 &&
-        waterDepthM < 1.0 &&
+        waterDepthM < this.maxWaterDepthM &&
         (this.mode !== 'h_pattern' || this.gear === 0 || input.clutch > 0.55);
 
       if (canCrank) {
@@ -279,7 +281,7 @@ export class DrivetrainController {
             : smoothstep(820, 1380, Math.max(this.rpm, Math.abs(forwardSpeedMs) * 420));
     }
 
-    const rangeMul = this.range === '4L' ? 2.72 : 1.0;
+    const rangeMul = this.range === '4L' ? this.lowRangeRatio : 1.0;
     const gearRatio = GEAR_RATIOS[this.gear] ?? 0;
     const totalRatio = gearRatio * FINAL_DRIVE * rangeMul;
 

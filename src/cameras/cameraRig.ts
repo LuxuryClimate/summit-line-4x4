@@ -89,6 +89,42 @@ export class CameraRig {
       .addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 18);
   }
 
+  /** Third-person over-the-shoulder walking camera when outside the 4x4 on foot. */
+  updateOnFoot(
+    playerPos: THREE.Vector3,
+    input: DriverInputState,
+    dt: number
+  ): { lookYaw: number } {
+    this.wasDroneActive = false;
+    this.droneMesh.visible = false;
+    this.camera.fov = 66;
+    this.camera.updateProjectionMatrix();
+
+    if (Math.abs(input.lookDeltaX) > 0.1 || Math.abs(input.lookDeltaY) > 0.1) {
+      this.orbitYaw -= input.lookDeltaX * 0.0055;
+      this.orbitPitch = clamp(this.orbitPitch + input.lookDeltaY * 0.0045, -0.2, 1.05);
+    }
+
+    const dist = clamp(this.orbitDist * 0.56, 2.8, 5.8);
+    const camOffset = new THREE.Vector3(
+      Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * dist,
+      Math.sin(this.orbitPitch) * dist + 1.55,
+      Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * dist
+    );
+    const desiredPos = playerPos.clone().add(camOffset);
+    const minGroundY = getTerrainHeight(desiredPos.x, desiredPos.z) + 0.55;
+    if (desiredPos.y < minGroundY) desiredPos.y = minGroundY;
+
+    this.smoothCamPos.lerp(desiredPos, clamp(dt * 14, 0, 1));
+    const lookTarget = playerPos.clone().add(new THREE.Vector3(0, 1.32, 0));
+    this.smoothLookAt.lerp(lookTarget, clamp(dt * 18, 0, 1));
+
+    this.camera.position.copy(this.smoothCamPos);
+    this.camera.lookAt(this.smoothLookAt);
+
+    return { lookYaw: this.orbitYaw };
+  }
+
   update(
     mode: CameraMode,
     truckPos: THREE.Vector3,

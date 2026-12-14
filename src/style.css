@@ -833,3 +833,25 @@ dialog::backdrop {
   width: 0%;
   background: linear-gradient(90deg, #22c55e, #f59e0b, #ef4444);
 }
+
+.foot-banner {
+  position: fixed;
+  bottom: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e0f2fe;
+  z-index: 13;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.foot-banner[hidden] {
+  display: none;
+}

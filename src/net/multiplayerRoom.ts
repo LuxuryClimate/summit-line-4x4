@@ -1,6 +1,7 @@
 import { Peer, type DataConnection } from 'peerjs';
 import type { TimeOfDayPreset } from '../types';
 import type { RemotePosePacket } from '../vehicles/remoteVehicle';
+import type { DrilledPinRecord, PlacedBeaconRecord, WorldSyncSnapshot } from '../world/roadblocks';
 
 export const SQUAD_COLORS = [
   0xc84b18, // Sunset Trail Orange
@@ -52,13 +53,24 @@ export interface PeerLeftPacket {
   peerId: string;
 }
 
+export interface WorldEventPacket {
+  type: 'world_event';
+  peerId: string;
+  kind: 'clear_roadblock' | 'drill_pin' | 'place_beacon' | 'sync_snapshot';
+  roadblockId?: string;
+  pin?: DrilledPinRecord;
+  beacon?: PlacedBeaconRecord;
+  snapshot?: WorldSyncSnapshot;
+}
+
 export type NetPacket =
   | RemotePosePacket
   | WorldSyncPacket
   | PingPacket
   | ChatPacket
   | WinchImpulsePacket
-  | PeerLeftPacket;
+  | PeerLeftPacket
+  | WorldEventPacket;
 
 export interface MultiplayerCallbacks {
   onStatusChange: (state: RoomStatusState, roomCode: string, detail: string, playerCount: number) => void;
@@ -68,6 +80,8 @@ export interface MultiplayerCallbacks {
   onPing: (pkt: PingPacket) => void;
   onChat: (pkt: ChatPacket) => void;
   onWinchImpulse: (pkt: WinchImpulsePacket) => void;
+  onWorldEvent: (pkt: WorldEventPacket) => void;
+  getWorldSnapshotForJoiner: () => WorldSyncSnapshot;
 }
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -382,6 +396,17 @@ export class MultiplayerRoom {
     });
   }
 
+  sendWorldEvent(
+    ev: Omit<WorldEventPacket, 'type' | 'peerId'>
+  ): void {
+    if (!this.localPeerId) return;
+    this.sendPacket({
+      type: 'world_event',
+      peerId: this.localPeerId,
+      ...ev,
+    });
+  }
+
   private setupHostConnection(conn: DataConnection): void {
     conn.on('open', () => {
       this.connections.set(conn.peer, conn);
@@ -392,6 +417,12 @@ export class MultiplayerRoom {
         name: this.callsign,
         text: `${this.callsign} welcomes a driver to ${this.roomCode}`,
       });
+      conn.send({
+        type: 'world_event',
+        peerId: this.localPeerId,
+        kind: 'sync_snapshot',
+        snapshot: this.cb.getWorldSnapshotForJoiner(),
+      } satisfies WorldEventPacket);
     });
 
     conn.on('data', (raw) => {
@@ -449,6 +480,11 @@ export class MultiplayerRoom {
       case 'winch_impulse':
         if (pkt.targetId === this.localPeerId) {
           this.cb.onWinchImpulse(pkt);
+        }
+        break;
+      case 'world_event':
+        if (pkt.peerId !== this.localPeerId || pkt.kind === 'sync_snapshot') {
+          this.cb.onWorldEvent(pkt);
         }
         break;
     }

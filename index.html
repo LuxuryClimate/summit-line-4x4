@@ -27,6 +27,12 @@
       </div>
 
       <div class="hud-group">
+        <select id="select-rig" class="hud-select" aria-label="Specialist 4x4 rig class">
+          <option value="driller">Rig: Driller / Dynamiter</option>
+          <option value="forestry">Rig: Forestry Chainsaw</option>
+          <option value="pioneer">Rig: Gap &amp; Water Bridge</option>
+          <option value="recon">Rig: Cave Recon &amp; Lighting</option>
+        </select>
         <select id="select-teleport" class="hud-select" aria-label="Teleport to proving zone">
           <option value="">Jump to Proving Zone...</option>
           <option value="base">Valley Base Camp</option>
@@ -53,6 +59,7 @@
         </select>
         <button type="button" id="btn-quality" class="hud-btn">PBR: Balanced 60fps</button>
         <button type="button" id="btn-cycle-cam" class="hud-btn">Cam: Chase Orbit</button>
+        <button type="button" id="btn-toggle-foot" class="hud-btn">Exit Rig (Enter)</button>
         <button type="button" id="btn-toggle-drone" class="hud-btn">Spotter Drone (Tab)</button>
         <button type="button" id="btn-reset-pad" class="hud-btn">Reset (Backspace)</button>
         <button type="button" id="btn-mute" class="hud-btn">Audio: On</button>
@@ -77,6 +84,8 @@
         <kbd>C / Tab</kbd><span>Cycle Cam / Drone</span>
         <kbd>L / P / F</kbd><span>Lights / Wipers / Ping</span>
         <kbd>G / V / B</kbd><span>Winch Hook / Reel / Slack</span>
+        <kbd>Enter</kbd><span>Exit / Enter 4x4 On Foot</span>
+        <kbd>E / R / V</kbd><span>On-Foot Tool / Pin / Flip</span>
         <kbd>T</kbd><span>Cycle Time of Day</span>
       </div>
     </aside>
@@ -114,6 +123,11 @@
     <div id="hud-winch-strip" class="winch-strip" hidden>
       <span id="winch-status-text">Winch Ready</span>
       <div class="winch-bar-track"><div id="winch-tension-fill" class="winch-bar-fill"></div></div>
+    </div>
+
+    <!-- Contextual On-Foot / Tool Action Prompt -->
+    <div id="foot-action-banner" class="foot-banner" hidden>
+      <span id="foot-action-text">On Foot</span>
     </div>
 
     <!-- Stall Banner -->

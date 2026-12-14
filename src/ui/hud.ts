@@ -1,4 +1,4 @@
-import type { ProvingZoneId, TimeOfDayPreset, VehicleTelemetry } from '../types';
+import type { ProvingZoneId, SpecialistRigId, TimeOfDayPreset, VehicleTelemetry } from '../types';
 import { SURFACES } from '../physics/surfaces';
 import type { RoomStatusState } from '../net/multiplayerRoom';
 import type { WinchHudStatus } from '../physics/coopWinch';
@@ -6,9 +6,11 @@ import type { WinchHudStatus } from '../physics/coopWinch';
 export interface HudCallbacks {
   onOpenCalibration: () => void;
   onCycleCamera: () => void;
+  onToggleFoot: () => void;
   onToggleDrone: () => void;
   onResetVehicle: () => void;
   onToggleMute: () => boolean;
+  onRigChange: (rigId: SpecialistRigId) => void;
   onTeleportZone: (zone: ProvingZoneId) => void;
   onCycleRange: () => void;
   onToggleFrontDiff: () => void;
@@ -38,9 +40,11 @@ export class HudController {
   private readonly zoneLabelEl = document.getElementById('hud-zone-label')!;
   private readonly surfaceBadgeEl = document.getElementById('hud-surface-badge')!;
   private readonly camBtnEl = document.getElementById('btn-cycle-cam')!;
+  private readonly footBtnEl = document.getElementById('btn-toggle-foot')!;
   private readonly droneBtnEl = document.getElementById('btn-toggle-drone')!;
   private readonly txBadgeEl = document.getElementById('hud-tx-mode')!;
   private readonly muteBtnEl = document.getElementById('btn-mute')!;
+  private readonly rigSelectEl = document.getElementById('select-rig') as HTMLSelectElement;
   private readonly teleportSelectEl = document.getElementById('select-teleport') as HTMLSelectElement;
   private readonly timeSelectEl = document.getElementById('select-time') as HTMLSelectElement;
   private readonly paintSelectEl = document.getElementById('select-paint') as HTMLSelectElement;
@@ -81,19 +85,38 @@ export class HudController {
   private readonly winchStripEl = document.getElementById('hud-winch-strip')!;
   private readonly winchStatusTextEl = document.getElementById('winch-status-text')!;
   private readonly winchTensionFillEl = document.getElementById('winch-tension-fill')!;
+  private readonly footActionBannerEl = document.getElementById('foot-action-banner')!;
+  private readonly footActionTextEl = document.getElementById('foot-action-text')!;
 
   constructor(callbacks: HudCallbacks) {
     document.getElementById('btn-open-calibration')!.addEventListener('click', () => {
       callbacks.onOpenCalibration();
     });
-    this.camBtnEl.addEventListener('click', () => callbacks.onCycleCamera());
-    this.droneBtnEl.addEventListener('click', () => callbacks.onToggleDrone());
-    document.getElementById('btn-reset-pad')!.addEventListener('click', () => {
+    this.camBtnEl.addEventListener('click', () => {
+      callbacks.onCycleCamera();
+      this.camBtnEl.blur();
+    });
+    this.footBtnEl.addEventListener('click', () => {
+      callbacks.onToggleFoot();
+      this.footBtnEl.blur();
+    });
+    this.droneBtnEl.addEventListener('click', () => {
+      callbacks.onToggleDrone();
+      this.droneBtnEl.blur();
+    });
+    document.getElementById('btn-reset-pad')!.addEventListener('click', (e) => {
       callbacks.onResetVehicle();
+      (e.currentTarget as HTMLElement).blur();
     });
     this.muteBtnEl.addEventListener('click', () => {
       const muted = callbacks.onToggleMute();
       this.muteBtnEl.textContent = muted ? 'Audio: Muted' : 'Audio: On';
+      this.muteBtnEl.blur();
+    });
+
+    this.rigSelectEl.addEventListener('change', () => {
+      callbacks.onRigChange(this.rigSelectEl.value as SpecialistRigId);
+      this.rigSelectEl.blur();
     });
 
     this.teleportSelectEl.addEventListener('change', () => {
@@ -235,6 +258,19 @@ export class HudController {
     }
   }
 
+  updateFootPrompt(text: string): void {
+    if (!text) {
+      this.footActionBannerEl.hidden = true;
+      return;
+    }
+    this.footActionBannerEl.hidden = false;
+    this.footActionTextEl.textContent = text;
+  }
+
+  setRigSelectValue(rigId: SpecialistRigId): void {
+    this.rigSelectEl.value = rigId;
+  }
+
   update(
     t: VehicleTelemetry,
     zoneName: string,
@@ -244,6 +280,8 @@ export class HudController {
     this.surfaceBadgeEl.textContent = SURFACES[t.activeSurface].label;
 
     this.camBtnEl.textContent = `Cam: ${CAMERA_LABELS[t.cameraMode] ?? t.cameraMode}`;
+    this.footBtnEl.classList.toggle('active', t.onFoot);
+    this.footBtnEl.textContent = t.onFoot ? 'Enter Rig (Enter)' : 'Exit Rig (Enter)';
     this.droneBtnEl.classList.toggle('active', t.droneActive);
     this.droneBtnEl.textContent = t.droneActive ? 'Exit Drone (Tab)' : 'Spotter Drone (Tab)';
 
