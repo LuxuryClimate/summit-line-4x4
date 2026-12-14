@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Summit Line 4x4 — Phase 1 Proving Grounds</title>
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top Bar -->
+    <header class="hud-topbar">
+      <div class="hud-group">
+        <span class="brand-pill">SUMMIT LINE 4x4</span>
+        <span class="hud-divider"></span>
+        <span id="hud-zone-label" class="zone-text">Valley Base Camp</span>
+        <span id="hud-surface-badge" class="surface-pill">Hardpack Dirt</span>
+        <button
+          type="button"
+          id="hud-tx-mode"
+          class="tx-pill tx-pill-btn"
+          title="Click to cycle Auto / Sequential / H-Pattern"
+        >
+          AUTO
+        </button>
+        <span id="hud-fps" class="surface-pill" title="Live frame rate">-- FPS</span>
+      </div>
+
+      <div class="hud-group">
+        <select id="select-teleport" class="hud-select" aria-label="Teleport to proving zone">
+          <option value="">Jump to Proving Zone...</option>
+          <option value="base">Valley Base Camp</option>
+          <option value="mud">Spring Mud Bog &amp; Logs</option>
+          <option value="rocks">Summer Slickrock &amp; Boulders</option>
+          <option value="moguls">Cross-Axle Moguls &amp; Summit</option>
+          <option value="ice">Glacial Black-Ice Ramp</option>
+          <option value="water">Shallow / Deep River Ford</option>
+        </select>
+        <select id="select-time" class="hud-select" aria-label="Time of day lighting">
+          <option value="morning">Golden Morning</option>
+          <option value="noon">High Noon</option>
+          <option value="sunset">Canyon Sunset</option>
+          <option value="dusk">Blue Dusk</option>
+          <option value="night">Starry Night</option>
+          <option value="cycle">Live Day/Night Cycle</option>
+        </select>
+        <select id="select-paint" class="hud-select" aria-label="4x4 clearcoat paint">
+          <option value="0xc84b18">Paint: Burnt Copper</option>
+          <option value="0x3b593f">Paint: Forest Olive</option>
+          <option value="0x475569">Paint: Tactical Slate</option>
+          <option value="0xe2e8f0">Paint: Alpine White</option>
+          <option value="0xc2a375">Paint: Moab Sand</option>
+        </select>
+        <button type="button" id="btn-quality" class="hud-btn">PBR: Balanced 60fps</button>
+        <button type="button" id="btn-cycle-cam" class="hud-btn">Cam: Chase Orbit</button>
+        <button type="button" id="btn-toggle-drone" class="hud-btn">Spotter Drone (Tab)</button>
+        <button type="button" id="btn-reset-pad" class="hud-btn">Reset (Backspace)</button>
+        <button type="button" id="btn-mute" class="hud-btn">Audio: On</button>
+        <button type="button" id="btn-open-calibration" class="hud-btn primary">
+          Controls &amp; Wheel Setup
+        </button>
+      </div>
+    </header>
+
+    <!-- Controls Cheat Sheet -->
+    <aside class="keys-panel">
+      <button type="button" id="btn-toggle-keys" class="btn-sm">Controls (?)</button>
+      <div id="keys-body" hidden>
+        <kbd>W A S D</kbd><span>Drive / Steer</span>
+        <kbd>Space</kbd><span>Handbrake</span>
+        <kbd>Q</kbd><span>2H / 4H / 4L Range</span>
+        <kbd>7 / 8</kbd><span>Front / Rear Diff Lock</span>
+        <kbd>, / .</kbd><span>Shift Down / Up</span>
+        <kbd>1–6, R, N</kbd><span>H-Pattern Test Gates</span>
+        <kbd>Z / LShift</kbd><span>Clutch Pedal</span>
+        <kbd>E</kbd><span>Hold Starter Ignition</span>
+        <kbd>C / Tab</kbd><span>Cycle Cam / Drone</span>
+        <kbd>L / P / F</kbd><span>Lights / Wipers / Ping</span>
+        <kbd>G / V / B</kbd><span>Winch Hook / Reel / Slack</span>
+        <kbd>T</kbd><span>Cycle Time of Day</span>
+      </div>
+    </aside>
+
+    <!-- Online Co-op Squad Panel -->
+    <aside id="mp-panel" class="mp-panel" aria-label="Online Co-op Room">
+      <div class="mp-head">
+        <span id="mp-status-pill" class="mp-status-pill" data-state="solo">Solo</span>
+        <span id="mp-count-badge" class="mp-count-badge">1 Player</span>
+        <button type="button" id="mp-toggle-btn" class="btn-sm btn-ghost" title="Collapse / Expand Squad Panel">
+          Squad ▾
+        </button>
+      </div>
+      <div id="mp-body" class="mp-body">
+        <div class="mp-row">
+          <input id="mp-callsign" class="mp-input" type="text" maxlength="16" placeholder="Callsign" aria-label="Driver callsign" />
+          <button type="button" id="mp-host-btn" class="hud-btn primary">Host Room</button>
+          <button type="button" id="mp-copy-btn" class="btn-sm" hidden>Copy Link</button>
+          <button type="button" id="mp-leave-btn" class="btn-sm btn-ghost" hidden>Leave</button>
+        </div>
+        <div class="mp-row">
+          <input id="mp-code-input" class="mp-input mp-code" type="text" maxlength="8" placeholder="ROOM CODE" aria-label="Room code to join" />
+          <button type="button" id="mp-join-btn" class="btn-sm">Join</button>
+        </div>
+        <div id="mp-detail" class="mp-detail">Host a room or paste a friend's invite link</div>
+        <div id="mp-chat-log" class="mp-chat-log" aria-live="polite"></div>
+        <form id="mp-chat-form" class="mp-row">
+          <input id="mp-chat-input" class="mp-input" type="text" maxlength="140" placeholder="Squad chat..." aria-label="Squad chat message" />
+          <button type="submit" class="btn-sm">Send</button>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Co-op Winch Status Strip -->
+    <div id="hud-winch-strip" class="winch-strip" hidden>
+      <span id="winch-status-text">Winch Ready</span>
+      <div class="winch-bar-track"><div id="winch-tension-fill" class="winch-bar-fill"></div></div>
+    </div>
+
+    <!-- Stall Banner -->
+    <div id="stall-banner" class="stall-banner" hidden>
+      <span id="stall-reason-text">ENGINE STALLED</span>
+    </div>
+
+    <!-- Drone Crosshair -->
+    <div id="drone-reticle" class="drone-reticle" hidden>
+      <div class="reticle-ring"></div>
+      <div id="drone-signal-val" class="reticle-meta">SIGNAL 100%</div>
+    </div>
+
+    <!-- Bottom Left: 4x4 Chassis & Inclinometer -->
+    <section class="hud-chassis" aria-label="4x4 Drivetrain and Suspension Telemetry">
+      <div class="chassis-grid">
+        <div id="schem-FL" class="wheel-box"><div id="schem-comp-FL" class="wheel-comp"></div></div>
+        <div class="axle-center">
+          <button type="button" id="hud-flock" class="diff-pill" title="Toggle Front Diff Lock (7)">F-LOCK</button>
+        </div>
+        <div id="schem-FR" class="wheel-box"><div id="schem-comp-FR" class="wheel-comp"></div></div>
+
+        <div id="schem-RL" class="wheel-box"><div id="schem-comp-RL" class="wheel-comp"></div></div>
+        <div class="axle-center">
+          <button type="button" id="hud-rlock" class="diff-pill" title="Toggle Rear Diff Lock (8)">R-LOCK</button>
+        </div>
+        <div id="schem-RR" class="wheel-box"><div id="schem-comp-RR" class="wheel-comp"></div></div>
+      </div>
+
+      <div class="range-row">
+        <button type="button" id="hud-range" class="range-badge" data-range="4H" title="Cycle Transfer Case (Q)">4H</button>
+        <span class="incline-readout">
+          P <strong id="hud-pitch">0°</strong> · R <strong id="hud-roll">0°</strong>
+        </span>
+      </div>
+    </section>
+
+    <!-- Bottom Right: Tachometer, Gear & Pedal Inputs -->
+    <section class="hud-cluster" aria-label="RPM, Gear and Pedal Telemetry">
+      <div class="rpm-track"><div id="hud-rpm-fill" class="rpm-fill"></div></div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;">
+        <span id="hud-rpm-val">780 RPM</span>
+        <span>REDLINE 5400</span>
+      </div>
+      <div class="cluster-main">
+        <div id="hud-gear" class="gear-badge">1</div>
+        <div class="speed-block">
+          <span id="hud-speed" class="speed-num">0</span>
+          <span class="speed-unit">KM/H · <span id="hud-speed-mph">0 mph</span></span>
+        </div>
+        <div class="pedals-bars" aria-label="Pedal positions">
+          <div class="pedal-col">
+            <div class="pedal-track"><div id="pedal-clutch-fill" class="pedal-fill clutch"></div></div>
+            <span>CLT</span>
+          </div>
+          <div class="pedal-col">
+            <div class="pedal-track"><div id="pedal-brake-fill" class="pedal-fill brake"></div></div>
+            <span>BRK</span>
+          </div>
+          <div class="pedal-col">
+            <div class="pedal-track"><div id="pedal-throttle-fill" class="pedal-fill throttle"></div></div>
+            <span>GAS</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controls & Wheel Calibration Modal (native <dialog>, no role/aria-modal per Modern Web Guidance) -->
+    <dialog id="calibration-dialog" closedby="any" aria-labelledby="calibration-dialog-title">
+      <header class="dialog-head">
+        <h1 id="calibration-dialog-title">Controls &amp; Wheel / Shifter Calibration</h1>
+        <form method="dialog">
+          <button type="submit" class="btn-sm" autofocus>Done</button>
+        </form>
+      </header>
+
+      <div class="dialog-body">
+        <div id="calibration-capture-banner" class="capture-banner" hidden></div>
+
+        <section class="calib-section">
+          <h2>1. Transmission &amp; Clutch Mode</h2>
+          <div class="mode-cards">
+            <label class="mode-card">
+              <input type="radio" name="tx-mode" value="auto" checked />
+              <div>
+                <strong>Automatic (2H / 4H / 4L)</strong>
+                <span>Recommended for WASD &amp; Gamepad. Auto-shifts gears + reverse.</span>
+              </div>
+            </label>
+            <label class="mode-card">
+              <input type="radio" name="tx-mode" value="sequential" />
+              <div>
+                <strong>Manual Sequential</strong>
+                <span>Shift R / N / 1–6 via paddles, bumpers, or [, / .] keys.</span>
+              </div>
+            </label>
+            <label class="mode-card">
+              <input type="radio" name="tx-mode" value="h_pattern" />
+              <div>
+                <strong>Full H-Pattern + Analog Clutch</strong>
+                <span>Direct 1–6+R gates, clutch bite-point, engine braking &amp; lug stalls.</span>
+              </div>
+            </label>
+          </div>
+        </section>
+
+        <section class="calib-section">
+          <h2>2. Hardware Quick Presets &amp; Steering Lock</h2>
+          <div class="preset-bar">
+            <button type="button" id="preset-logitech-btn" class="btn-sm">
+              Load Logitech G29 / G920 / G923 Preset
+            </button>
+            <button type="button" id="preset-thrustmaster-btn" class="btn-sm">
+              Load Thrustmaster + TH8A Preset
+            </button>
+            <button type="button" id="preset-clear-btn" class="btn-sm btn-ghost">
+              Clear Wheel Bindings
+            </button>
+            <label style="margin-left:auto;font-size:12px;">
+              Wheel Lock:
+              <input type="range" id="steering-deg-range" min="270" max="1080" step="90" value="900" />
+              <strong id="steering-deg-val">900°</strong>
+            </label>
+          </div>
+        </section>
+
+        <section class="calib-section">
+          <h2>3. Detected USB Wheels, Pedals &amp; Shifters</h2>
+          <div id="usb-devices-list"></div>
+        </section>
+
+        <section class="calib-section">
+          <h2>4. Analog Axis Calibration</h2>
+          <div id="axis-bindings-list"></div>
+        </section>
+
+        <section class="calib-section">
+          <h2>5. Shifter Gates &amp; Wheel Buttons</h2>
+          <div id="button-bindings-list" class="buttons-grid"></div>
+        </section>
+      </div>
+
+      <footer class="dialog-foot">
+        <form method="dialog">
+          <button type="submit" class="hud-btn primary" value="close">Save &amp; Return to Trail</button>
+        </form>
+      </footer>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

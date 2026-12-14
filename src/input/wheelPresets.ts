@@ -1,0 +1,138 @@
+import type { HardwareProfile } from '../types';
+
+export const PRESET_NONE: HardwareProfile = {
+  name: 'Keyboard + Mouse / Standard Controller',
+  steeringDegrees: 900,
+  axes: {},
+  buttons: {},
+};
+
+export const PRESET_LOGITECH_G29: HardwareProfile = {
+  name: 'Logitech G29 / G920 / G923 + Driving Force Shifter',
+  steeringDegrees: 900,
+  axes: {
+    steer: {
+      deviceId: 'Logitech',
+      deviceSlot: 0,
+      axisIndex: 0,
+      inverted: false,
+      deadzone: 0.02,
+      min: -1,
+      max: 1,
+    },
+    throttle: {
+      deviceId: 'Logitech',
+      deviceSlot: 0,
+      axisIndex: 2,
+      inverted: true,
+      deadzone: 0.03,
+      min: -1,
+      max: 1,
+    },
+    brake: {
+      deviceId: 'Logitech',
+      deviceSlot: 0,
+      axisIndex: 5,
+      inverted: true,
+      deadzone: 0.04,
+      min: -1,
+      max: 1,
+    },
+    clutch: {
+      deviceId: 'Logitech',
+      deviceSlot: 0,
+      axisIndex: 1,
+      inverted: true,
+      deadzone: 0.04,
+      min: -1,
+      max: 1,
+    },
+  },
+  buttons: {
+    shiftUp: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 4 },
+    shiftDown: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 5 },
+    gear1: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 12 },
+    gear2: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 13 },
+    gear3: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 14 },
+    gear4: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 15 },
+    gear5: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 16 },
+    gear6: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 17 },
+    gearR: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 18 },
+    cycleRange: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 2 },
+    frontDiff: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 0 },
+    rearDiff: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 3 },
+    handbrake: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 1 },
+    starter: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 9 },
+    cycleCamera: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 8 },
+    headlights: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 6 },
+    wipers: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 7 },
+    quickWinch: { deviceId: 'Logitech', deviceSlot: 0, buttonIndex: 10 },
+  },
+};
+
+export const PRESET_THRUSTMASTER_TH8A: HardwareProfile = {
+  name: 'Thrustmaster T150 / T248 / T300 + TH8A Shifter',
+  steeringDegrees: 900,
+  axes: {
+    steer: {
+      deviceId: 'Thrustmaster',
+      deviceSlot: 0,
+      axisIndex: 0,
+      inverted: false,
+      deadzone: 0.02,
+      min: -1,
+      max: 1,
+    },
+    throttle: {
+      deviceId: 'Thrustmaster',
+      deviceSlot: 0,
+      axisIndex: 2,
+      inverted: true,
+      deadzone: 0.03,
+      min: -1,
+      max: 1,
+    },
+    brake: {
+      deviceId: 'Thrustmaster',
+      deviceSlot: 0,
+      axisIndex: 1,
+      inverted: true,
+      deadzone: 0.04,
+      min: -1,
+      max: 1,
+    },
+    clutch: {
+      deviceId: 'Thrustmaster',
+      deviceSlot: 0,
+      axisIndex: 5,
+      inverted: true,
+      deadzone: 0.04,
+      min: -1,
+      max: 1,
+    },
+  },
+  buttons: {
+    shiftUp: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 1 },
+    shiftDown: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 0 },
+    gear1: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 0 },
+    gear2: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 1 },
+    gear3: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 2 },
+    gear4: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 3 },
+    gear5: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 4 },
+    gear6: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 5 },
+    gearR: { deviceId: 'TH8A', deviceSlot: 1, buttonIndex: 7 },
+    cycleRange: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 3 },
+    frontDiff: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 2 },
+    rearDiff: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 4 },
+    handbrake: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 5 },
+    starter: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 9 },
+    cycleCamera: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 8 },
+    headlights: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 6 },
+    wipers: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 7 },
+    quickWinch: { deviceId: 'Thrustmaster', deviceSlot: 0, buttonIndex: 10 },
+  },
+};
+
+export function cloneProfile(profile: HardwareProfile): HardwareProfile {
+  return JSON.parse(JSON.stringify(profile)) as HardwareProfile;
+}
