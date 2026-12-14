@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import type { TimeOfDayPreset } from '../types';
+import { getCaveDarknessFactor } from '../world/provingGrounds';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -60,6 +61,12 @@ export class AtmosphereAndPost {
   private currentElevationDeg = 17;
   private lastBakedElevation = 999;
   cyclePhaseRad = 0.32;
+  private baseSunIntensity = 2.9;
+  private baseHemiIntensity = 0.75;
+  private baseEnvIntensity = 1.0;
+  private baseFogColor = new THREE.Color(0xd4cbb8);
+  private baseFogDensity = 0.0014;
+  private caveDarkness = 0;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     this.renderer = renderer;
@@ -69,7 +76,7 @@ export class AtmosphereAndPost {
     // Offscreen physical Sky rendered only when sun moves
     this.skyScene = new THREE.Scene();
     this.sky = new Sky();
-    this.sky.scale.setScalar(1400);
+    this.sky.scale.setScalar(2400);
     this.skyScene.add(this.sky);
 
     // Crisp pinpoint stars rendered directly in scene (fog: false) at dusk/night
@@ -203,11 +210,11 @@ export class AtmosphereAndPost {
   }
 
   isDarkForLights(): boolean {
-    return this.currentElevationDeg < 7.5;
+    return this.currentElevationDeg < 7.5 || this.caveDarkness > 0.22;
   }
 
   getNightFactor(): number {
-    return clamp((7.5 - this.currentElevationDeg) / 14.0, 0, 1);
+    return Math.max(clamp((7.5 - this.currentElevationDeg) / 14.0, 0, 1), this.caveDarkness);
   }
 
   resize(width: number, height: number, dpr: number): void {
@@ -246,6 +253,23 @@ export class AtmosphereAndPost {
     this.sunLight.position.copy(focusPos).addScaledVector(lightDir, 80);
     this.sunLight.target.position.copy(focusPos);
     this.sunLight.target.updateMatrixWorld();
+
+    // Pitch-Black Underground Cave illumination & fog blend
+    const targetCave = getCaveDarknessFactor(focusPos.x, focusPos.z, focusPos.y);
+    this.caveDarkness += (targetCave - this.caveDarkness) * clamp(dt * 4.5, 0, 1);
+    if (this.caveDarkness > 0.002) {
+      this.sunLight.intensity = this.baseSunIntensity * (1 - this.caveDarkness);
+      this.hemiLight.intensity = lerp(this.baseHemiIntensity, 0.03, this.caveDarkness);
+      this.scene.environmentIntensity = lerp(this.baseEnvIntensity, 0.025, this.caveDarkness);
+      this.fog.color.copy(this.baseFogColor).lerp(new THREE.Color(0x020408), this.caveDarkness);
+      this.fog.density = lerp(this.baseFogDensity, 0.015, this.caveDarkness);
+    } else if (targetCave === 0) {
+      this.sunLight.intensity = this.baseSunIntensity;
+      this.hemiLight.intensity = this.baseHemiIntensity;
+      this.scene.environmentIntensity = this.baseEnvIntensity;
+      this.fog.color.copy(this.baseFogColor);
+      this.fog.density = this.baseFogDensity;
+    }
   }
 
   render(): void {
@@ -303,7 +327,7 @@ export class AtmosphereAndPost {
       this.hemiLight.intensity = lerp(0.75, 0.9, t);
       this.scene.environmentIntensity = lerp(0.95, 1.0, t);
       this.fog.color.setHex(0xd4cbb8).lerp(new THREE.Color(0xcfe0f0), t);
-      this.fog.density = lerp(0.0023, 0.0017, t);
+      this.fog.density = lerp(0.0016, 0.0011, t);
     } else if (elevationDeg >= 0) {
       const t = clamp(elevationDeg / 12, 0, 1);
       this.sunLight.color.setHex(0xff7730).lerp(new THREE.Color(0xffdfad), t);
@@ -313,7 +337,7 @@ export class AtmosphereAndPost {
       this.hemiLight.intensity = lerp(0.45, 0.75, t);
       this.scene.environmentIntensity = lerp(0.55, 0.95, t);
       this.fog.color.setHex(0xd97d54).lerp(new THREE.Color(0xd4cbb8), t);
-      this.fog.density = lerp(0.0029, 0.0023, t);
+      this.fog.density = lerp(0.0022, 0.0016, t);
     } else {
       const t = clamp(-elevationDeg / 15, 0, 1);
       this.sunLight.color.setHex(0x6e8ec4).lerp(new THREE.Color(0x8ab4f8), t);
@@ -323,7 +347,13 @@ export class AtmosphereAndPost {
       this.hemiLight.intensity = lerp(0.32, 0.2, t);
       this.scene.environmentIntensity = lerp(0.28, 0.14, t);
       this.fog.color.setHex(0x232d45).lerp(new THREE.Color(0x070b14), t);
-      this.fog.density = lerp(0.0032, 0.0038, t);
+      this.fog.density = lerp(0.0024, 0.0028, t);
     }
+
+    this.baseSunIntensity = this.sunLight.intensity;
+    this.baseHemiIntensity = this.hemiLight.intensity;
+    this.baseEnvIntensity = this.scene.environmentIntensity;
+    this.baseFogColor.copy(this.fog.color);
+    this.baseFogDensity = this.fog.density;
   }
 }

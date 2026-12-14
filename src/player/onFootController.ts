@@ -221,8 +221,8 @@ export class OnFootController {
         .normalize();
 
       const speed = input.sprintHeld ? 8.4 : 5.4;
-      this.pos.x = Math.max(-145, Math.min(145, this.pos.x + wish.x * speed * dt));
-      this.pos.z = Math.max(-145, Math.min(145, this.pos.z + wish.z * speed * dt));
+      this.pos.x = Math.max(-360, Math.min(360, this.pos.x + wish.x * speed * dt));
+      this.pos.z = Math.max(-360, Math.min(360, this.pos.z + wish.z * speed * dt));
 
       const targetYaw = Math.atan2(-wish.x, -wish.z);
       let diff = targetYaw - this.yawRad;

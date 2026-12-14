@@ -13,6 +13,7 @@ import type {
 } from './types';
 import { AtmosphereAndPost } from './graphics/atmosphereAndPost';
 import { createProvingGrounds, getTerrainHeight } from './world/provingGrounds';
+import { createUndergroundCave } from './world/undergroundCave';
 import { RoadblockManager, type RoadblockStateSummary } from './world/roadblocks';
 import { TrialManager } from './world/trialManager';
 import { GarageStore } from './garage/garageStore';
@@ -80,6 +81,7 @@ async function bootstrap(): Promise<void> {
   world.timestep = 1 / 120;
 
   const provingGrounds = createProvingGrounds(scene, world, renderer);
+  createUndergroundCave(scene, world, provingGrounds.anchors);
   const roadblocks = new RoadblockManager(scene, world, provingGrounds.anchors, getTerrainHeight);
   const garageStore = new GarageStore();
   const trialManager = new TrialManager(scene);

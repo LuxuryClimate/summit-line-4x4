@@ -30,7 +30,7 @@ export class CameraRig {
   private readonly raycaster = new THREE.Raycaster();
 
   constructor(scene: THREE.Scene, aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(64, aspect, 0.12, 650);
+    this.camera = new THREE.PerspectiveCamera(64, aspect, 0.12, 1250);
 
     // Stylized Recon Spotter Drone quadcopter mesh
     this.droneMesh = new THREE.Group();
@@ -114,6 +114,10 @@ export class CameraRig {
     const desiredPos = playerPos.clone().add(camOffset);
     const minGroundY = getTerrainHeight(desiredPos.x, desiredPos.z) + 0.55;
     if (desiredPos.y < minGroundY) desiredPos.y = minGroundY;
+    if (desiredPos.x > 128 && desiredPos.x < 285 && Math.abs(desiredPos.z) < 22) {
+      const maxCaveY = getTerrainHeight(desiredPos.x, 0) + 7.8;
+      if (desiredPos.y > maxCaveY) desiredPos.y = maxCaveY;
+    }
 
     this.smoothCamPos.lerp(desiredPos, clamp(dt * 14, 0, 1));
     const lookTarget = playerPos.clone().add(new THREE.Vector3(0, 1.32, 0));
@@ -173,6 +177,10 @@ export class CameraRig {
       const desiredPos = truckPos.clone().add(camOffset);
       const minGroundY = getTerrainHeight(desiredPos.x, desiredPos.z) + 0.65;
       if (desiredPos.y < minGroundY) desiredPos.y = minGroundY;
+      if (desiredPos.x > 128 && desiredPos.x < 285 && Math.abs(desiredPos.z) < 22) {
+        const maxCaveY = getTerrainHeight(desiredPos.x, 0) + 7.8;
+        if (desiredPos.y > maxCaveY) desiredPos.y = maxCaveY;
+      }
 
       this.smoothCamPos.lerp(desiredPos, clamp(dt * 12, 0, 1));
       const lookTarget = truckPos.clone().add(new THREE.Vector3(0, 0.72, 0));

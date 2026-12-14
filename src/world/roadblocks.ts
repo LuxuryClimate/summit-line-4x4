@@ -217,11 +217,49 @@ export class RoadblockManager {
         yaw: Math.PI * 0.5,
         span: 10.5,
       },
+      {
+        id: 'cave_entrance_rockfall',
+        kind: 'rockslide',
+        requiredRig: 'driller',
+        label: 'Cavern Mouth Rockfall',
+        actionLabel: 'Drill & Plant Dynamite [E]',
+        x: 130,
+        z: 0,
+        yaw: Math.PI * 0.5,
+        span: 6.4,
+      },
+      {
+        id: 'cave_sump_bridge',
+        kind: 'gap',
+        requiredRig: 'pioneer',
+        label: 'Cave Abyssal Sump Chasm',
+        actionLabel: 'Deploy Folding Bridge [E]',
+        x: 198,
+        z: 0,
+        yaw: Math.PI * 0.5,
+        span: 15.0,
+      },
+      {
+        id: 'crown_upper_rockslide',
+        kind: 'rockslide',
+        requiredRig: 'driller',
+        label: 'Crown Headwall Rockslide',
+        actionLabel: 'Drill & Plant Dynamite [E]',
+        x: 176,
+        z: 176,
+        yaw: Math.PI * 0.25,
+        span: 6.5,
+      },
     ];
 
     for (const d of defs) {
       const y = getHeightAt(d.x, d.z);
-      const rb = this.buildRoadblock(d, y, getHeightAt);
+      const endDx = Math.sin(d.yaw) * (d.span * 0.52);
+      const endDz = Math.cos(d.yaw) * (d.span * 0.52);
+      const bankAvgY =
+        0.5 * (getHeightAt(d.x - endDx, d.z - endDz) + getHeightAt(d.x + endDx, d.z + endDz));
+      const effectiveY = d.kind === 'gap' ? Math.max(y, bankAvgY) : y;
+      const rb = this.buildRoadblock(d, effectiveY, getHeightAt);
       this.roadblocks.push(rb);
     }
 

@@ -87,21 +87,56 @@ export const TRIAL_DEFINITIONS: TrialDefinition[] = [
     shortcutUnlockId: 'shortcut_river_mogul',
   },
   {
+    id: 'trial_redrock_escarpment',
+    name: 'Red-Rock Megadome (+82m) Ascent',
+    difficulty: 'Black',
+    recommendedRig: 'driller',
+    description:
+      'Ascend the towering NE Red-Rock slope using blasted shortcuts and drilled cliff winch pins.',
+    startPose: { x: 24, z: -24, yawRad: -Math.PI * 0.25 },
+    waypoints: [
+      { x: 38, z: -37, label: 'Blasted Pass Entrance' },
+      { x: 86, z: -82, label: 'Lower Dome Rim' },
+      { x: 208, z: -208, label: 'High Red-Rock Escarpment (+82m)' },
+    ],
+    cashReward: 2100,
+    xpReward: 600,
+    shortcutUnlockId: 'shortcut_ne_megadome',
+  },
+  {
     id: 'trial_summit_crown',
     name: 'Crown Summit One-Shot Expedition',
     difficulty: 'Double-Black',
     recommendedRig: 'driller',
     description:
-      'One continuous climb from Base Camp through timber, mud, and upper rockfalls to the +34m Overlook Summit.',
+      'One continuous climb from Base Camp over the Overlook Saddle and upper headwall to the towering +115m Crown Summit.',
     startPose: { x: 0, z: 8, yawRad: -Math.PI * 0.75 },
     waypoints: [
       { x: 52, z: 54, label: 'Switchback Timber Gate' },
-      { x: 84, z: 86, label: 'Upper Chute Rockfall' },
-      { x: 114, z: 114, label: 'Overlook Summit (+34m) Banner' },
+      { x: 114, z: 114, label: 'Mid-Mountain Overlook Saddle (+34m)' },
+      { x: 176, z: 176, label: 'Crown Headwall Rockslide' },
+      { x: 240, z: 240, label: 'Crown Summit (+115m) Vista' },
     ],
-    cashReward: 2500,
-    xpReward: 750,
+    cashReward: 3500,
+    xpReward: 1100,
     shortcutUnlockId: 'shortcut_crown_summit',
+  },
+  {
+    id: 'trial_underground_cave',
+    name: 'Pitch-Black Cavern & Crystal Vault Descent',
+    difficulty: 'Double-Black',
+    recommendedRig: 'recon',
+    description:
+      'Blast the Cavern Mouth, bridge the abyssal sump in total darkness using headlights & flares, and reach the -26m Crystal Vault.',
+    startPose: { x: 106, z: 0, yawRad: -Math.PI * 0.5 },
+    waypoints: [
+      { x: 132, z: 0, label: 'Cavern Mouth Portal' },
+      { x: 198, z: 0, label: 'Abyssal Sump Chasm' },
+      { x: 260, z: 0, label: 'Crystal Vault Vista (-26m)' },
+    ],
+    cashReward: 3200,
+    xpReward: 950,
+    shortcutUnlockId: 'shortcut_crystal_vault',
   },
 ];
 

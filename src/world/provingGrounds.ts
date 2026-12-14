@@ -5,8 +5,8 @@ import type { ProvingZoneId, SurfaceType } from '../types';
 import { createTriplanarTerrainMaterial } from '../graphics/terrainMaterial';
 
 export const WATER_LEVEL_Y = -0.25;
-export const WORLD_SIZE = 360;
-export const GRID_DIVS = 144; // 2.5m cell resolution
+export const WORLD_SIZE = 760;
+export const GRID_DIVS = 180; // Gigantic multi-trail mountain slopes + cave descent corridor
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -55,20 +55,34 @@ export function getTerrainHeight(x: number, z: number): number {
 
   let h = (fbm(x + 120, z + 80) - 0.5) * 3.4;
 
-  // --- NW: Spring Mud Bog & Rutted Trench ---
+  // --- NW: Spring Mud Bog, Rutted Trench & Gigantic Pine Ridge (+64m) ---
   const mudDist = Math.hypot(x + 68, z + 68);
   if (mudDist < 42) {
     const mudBlend = 1 - smoothstep(18, 42, mudDist);
     const trench = -0.82 + Math.sin(x * 0.72) * 0.24 + Math.cos(z * 0.45) * 0.14;
     h = h * (1 - mudBlend) + trench * mudBlend;
   }
+  const nwSlopeDist = Math.hypot(x + 215, z + 215);
+  if (nwSlopeDist < 155) {
+    const t = 1 - nwSlopeDist / 155;
+    const ridgeShelf = Math.sin(t * 14 + Math.atan2(z + 215, x + 215) * 2) * 0.85;
+    const nwH = 64.0 * smoothstep(0.02, 0.88, t) + ridgeShelf;
+    h = Math.max(h, nwH);
+  }
 
-  // --- NE: Summer Red-Rock Slickrock Dome & Boulder Garden ---
+  // --- NE: Summer Red-Rock Slickrock Dome & Gigantic Canyon Escarpment (+82m) ---
   const domeDist = Math.hypot(x - 86, z + 82);
   if (domeDist < 54) {
     const t = 1 - domeDist / 54;
     const domeH = 24.0 * Math.pow(t, 1.55) + Math.sin(x * 0.22) * Math.cos(z * 0.22) * 0.45;
     h = Math.max(h, domeH);
+  }
+  const nePeakDist = Math.hypot(x - 215, z + 215);
+  if (nePeakDist < 165) {
+    const t = 1 - nePeakDist / 165;
+    const terrace = Math.sin(t * 18) * 1.1;
+    const neH = 82.0 * smoothstep(0.02, 0.9, t) + terrace;
+    h = Math.max(h, neH);
   }
   const gardenDist = Math.hypot(x - 46, z + 46);
   if (gardenDist < 19) {
@@ -76,7 +90,7 @@ export function getTerrainHeight(x: number, z: number): number {
     h = h * (1 - gMask) + 0.5 * gMask;
   }
 
-  // --- SE: Mountain Switchback Trail & Cross-Axle Moguls ---
+  // --- SE: Autumn Cross-Axle Moguls, Overlook Saddle (+34m) & Gigantic Crown Summit (+115m) ---
   const mogulXMask = smoothstep(28, 34, x) * (1 - smoothstep(66, 72, x));
   const mogulZMask = smoothstep(22, 27, z) * (1 - smoothstep(41, 46, z));
   const mogulMask = mogulXMask * mogulZMask;
@@ -96,13 +110,25 @@ export function getTerrainHeight(x: number, z: number): number {
     h = Math.max(h, summitVal);
   }
 
+  const crownDist = Math.hypot(x - 240, z - 240);
+  if (crownDist < 175) {
+    const cT = 1 - crownDist / 175;
+    const ang = Math.atan2(z - 240, x - 240);
+    // Multi-trail climbing ribs around opposite flanks of Crown Mountain
+    const trailRib = Math.cos(ang * 3 + cT * 6.5) * 1.35 * (1 - cT);
+    const plateau = 1 - smoothstep(10, 18, crownDist);
+    const crownVal =
+      115.0 * smoothstep(0.02, 0.88, cT) * (1 - plateau) + 115.0 * plateau + trailRib;
+    h = Math.max(h, crownVal);
+  }
+
   const rampDist = Math.hypot(x - 76, z - 66);
   if (rampDist < 34) {
     const rT = 1 - smoothstep(0, 34, rampDist);
     h = Math.max(h, rT * 10.5);
   }
 
-  // --- SW: Glacial Black-Ice Ramp & Water Wading Basin ---
+  // --- SW: Glacial Black-Ice Ramp, River Ford & Gigantic Winter Peak (+86m) ---
   const iceZMask = smoothstep(66, 72, z) * (1 - smoothstep(98, 104, z));
   const iceXMask = smoothstep(-115, -104, x) * (1 - smoothstep(-50, -42, x));
   const iceMask = iceZMask * iceXMask;
@@ -110,6 +136,13 @@ export function getTerrainHeight(x: number, z: number): number {
     const slopeT = clamp((-50 - x) / 54, 0, 1);
     const rampY = 0.2 + slopeT * 15.5;
     h = h * (1 - iceMask) + rampY * iceMask;
+  }
+  const swPeakDist = Math.hypot(x + 215, z - 215);
+  if (swPeakDist < 165) {
+    const t = 1 - swPeakDist / 165;
+    const snowDrift = Math.sin(x * 0.14) * Math.cos(z * 0.14) * 0.9;
+    const swH = 86.0 * smoothstep(0.02, 0.88, t) + snowDrift;
+    h = Math.max(h, swH);
   }
 
   const waterDist = Math.hypot(x + 56, z - 38);
@@ -122,17 +155,47 @@ export function getTerrainHeight(x: number, z: number): number {
 
   h = h * (1 - baseFlatMask);
 
-  // Outer mountain ridge wall
+  // --- EAST: Pitch-Black Underground Cave Gorge & Subterranean Descent (x: 88..290, z: -26..+26) ---
+  if (x > 88 && x < 305 && Math.abs(z) < 30) {
+    const caveZMask = 1 - smoothstep(14, 29, Math.abs(z));
+    const caveXIn = smoothstep(88, 128, x);
+    const caveXOut = 1 - smoothstep(275, 305, x);
+    const caveMask = caveZMask * caveXIn * caveXOut;
+    if (caveMask > 0.001) {
+      const descentT = clamp((x - 95) / 170, 0, 1);
+      let floorY = -1.5 - descentT * 24.5;
+      // Abyssal subterranean chasm at x=198 requiring Pioneer Bridge!
+      const chasmMask = 1 - smoothstep(4.5, 9.5, Math.abs(x - 198));
+      floorY -= chasmMask * 7.5;
+      // Lateral mineral ledges inside tunnel
+      floorY += Math.pow(clamp(Math.abs(z) / 14, 0, 1), 2) * 3.8;
+      h = h * (1 - caveMask) + floorY * caveMask;
+    }
+  }
+
+  // Outer mountain perimeter wall
   const edgeMax = Math.max(Math.abs(x), Math.abs(z));
-  if (edgeMax > 158) {
-    const wallT = smoothstep(158, 178, edgeMax);
-    h += wallT * 24.0 + valueNoise(x * 0.15, z * 0.15) * 4.2 * wallT;
+  if (edgeMax > 348) {
+    const wallT = smoothstep(348, 378, edgeMax);
+    h += wallT * 42.0 + valueNoise(x * 0.12, z * 0.12) * 5.0 * wallT;
   }
 
   return h;
 }
 
+export function getCaveDarknessFactor(x: number, z: number, y: number): number {
+  if (x < 120 || x > 292 || Math.abs(z) > 28) return 0;
+  const xIn = smoothstep(122, 146, x);
+  const xOut = 1 - smoothstep(278, 292, x);
+  const zMask = 1 - smoothstep(16, 28, Math.abs(z));
+  const yMask = 1 - smoothstep(-1, 6, y);
+  return clamp(xIn * xOut * zMask * yMask, 0, 1);
+}
+
 export function classifySurface(x: number, z: number, y: number): SurfaceType {
+  if (x > 118 && x < 285 && Math.abs(z) < 26 && y < -3) {
+    return Math.abs(z) > 9 ? 'slickrock' : 'wet_clay';
+  }
   const waterDist = Math.hypot(x + 56, z - 38);
   if (waterDist < 24 && y < WATER_LEVEL_Y - 0.08) {
     const depth = WATER_LEVEL_Y - y;
@@ -526,7 +589,7 @@ export function createProvingGrounds(
   populateInstancedRocksAndLogs(scene, world, renderer, anchors);
   populatePineForest(scene, world, renderer, anchors);
   const grassUniforms = populateWildGrass(scene);
-  populateSummitAndMarkers(scene, world);
+  populateSummitAndMarkers(scene, world, anchors);
 
   const pingManager = new SpotterPingManager(scene);
 
@@ -552,18 +615,34 @@ export function createProvingGrounds(
     },
     getZoneName(x: number, z: number): string {
       if (Math.hypot(x, z) < 25) return 'Valley Base Camp';
-      if (x < -20 && z < -20) return 'Spring Mud Bog & Rutted Trench';
-      if (x > 20 && z < -20) return 'Summer Slickrock & Boulder Garden';
+      if (x > 125 && x < 288 && Math.abs(z) < 28) {
+        if (x > 245) return 'Subterranean Crystal Vault (-26m)';
+        if (Math.abs(x - 198) < 16) return 'Cave Abyssal Sump Crossing';
+        return 'Pitch-Black Underground Cavern';
+      }
+      if (x > 90 && x <= 125 && Math.abs(z) < 24) return 'East Cavern Portal';
+      if (x < -20 && z < -20) {
+        return Math.hypot(x + 215, z + 215) < 120
+          ? 'Spring Pine Mountain Slope (+64m)'
+          : 'Spring Mud Bog & Rutted Trench';
+      }
+      if (x > 20 && z < -20) {
+        return Math.hypot(x - 215, z + 215) < 125
+          ? 'Summer Red-Rock Escarpment (+82m)'
+          : 'Summer Slickrock & Boulder Garden';
+      }
       if (x > 20 && z >= 18) {
-        if (Math.hypot(x - 114, z - 114) < 16) return 'Overlook Summit (+34m)';
+        if (Math.hypot(x - 240, z - 240) < 35) return 'Crown Summit Vista (+115m)';
+        if (Math.hypot(x - 114, z - 114) < 20) return 'Mid-Mountain Overlook Saddle (+34m)';
         if (x > 28 && x < 72 && z > 20 && z < 46) return 'Cross-Axle Mogul Proving Lane';
-        return 'Autumn Switchback Ridge';
+        return 'Autumn Highland Switchbacks';
       }
       if (x < -20 && z >= 18) {
+        if (Math.hypot(x + 215, z - 215) < 125) return 'Winter Alpine Glacial Wall (+86m)';
         if (Math.hypot(x + 56, z - 38) < 26) return 'River Wading Ford & Deep Channel';
         return 'Glacial Black-Ice Ramp';
       }
-      return 'Proving Grounds Perimeter Trail';
+      return 'Mountain Valley Perimeter Trail';
     },
     getTeleportPose(zone: ProvingZoneId) {
       switch (zone) {
@@ -593,6 +672,11 @@ export function createProvingGrounds(
           const x = -34;
           const z = 29;
           return { x, y: getTerrainHeight(x, z) + 1.1, z, yawRad: Math.PI * 0.5 };
+        }
+        case 'cave': {
+          const x = 112;
+          const z = 0;
+          return { x, y: getTerrainHeight(x, z) + 1.1, z, yawRad: -Math.PI * 0.5 };
         }
       }
     },
@@ -891,7 +975,23 @@ function populatePineForest(
     const tx = Math.cos(ang) * rad;
     const tz = Math.sin(ang) * rad;
     if (tx > 35 && tz < -35) continue;
+    if (tx > 84 && Math.abs(tz) < 34) continue;
     treeCoords.push([tx, tz, 0.95 + hash2(i, 8) * 0.45]);
+  }
+
+  // Gigantic upper mountain slope trees (NW Spring Ridge & SE Autumn Switchbacks -> zero extra draw calls!)
+  for (let i = 0; i < 20; i++) {
+    const t = i / 20;
+    const tx = -95 - t * 115 + (hash2(i, 41) - 0.5) * 48;
+    const tz = -95 - t * 115 + (hash2(i, 53) - 0.5) * 48;
+    treeCoords.push([tx, tz, 1.05 + hash2(i, 12) * 0.45]);
+  }
+  for (let i = 0; i < 20; i++) {
+    const t = i / 20;
+    const tx = 108 + t * 92 + (hash2(i, 71) - 0.5) * 55;
+    const tz = 108 + t * 92 + (hash2(i, 83) - 0.5) * 55;
+    if (tx > 84 && Math.abs(tz) < 34) continue;
+    treeCoords.push([tx, tz, 1.0 + hash2(i, 29) * 0.4]);
   }
 
   // Filter valid tree coordinates
@@ -960,7 +1060,7 @@ function populatePineForest(
     trunkInst.setMatrixAt(i, dummy.matrix);
     canopyInst.setMatrixAt(i, dummy.matrix);
 
-    if (Math.hypot(tr.x, tr.z) < 115) {
+    if (Math.hypot(tr.x, tr.z) < 260) {
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.fixed().setTranslation(tr.x, tr.y + 2.0 * tr.scale, tr.z)
       );
@@ -1035,11 +1135,11 @@ function populateWildGrass(scene: THREE.Scene): { uTime: { value: number } } {
   return { uTime };
 }
 
-function populateSummitAndMarkers(scene: THREE.Scene, world: RAPIER.World): void {
-  const sx = 114;
-  const sz = 114;
-  const sy = getTerrainHeight(sx, sz);
-
+function populateSummitAndMarkers(
+  scene: THREE.Scene,
+  world: RAPIER.World,
+  anchors: WinchAnchorPoint[]
+): void {
   const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.3 });
   const bannerMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
@@ -1049,21 +1149,37 @@ function populateSummitAndMarkers(scene: THREE.Scene, world: RAPIER.World): void
   });
 
   const poleParts: THREE.BufferGeometry[] = [];
-  for (const dx of [-3.2, 3.2]) {
-    const pole = new THREE.CylinderGeometry(0.14, 0.14, 5.2, 8);
-    pole.translate(sx + dx, sy + 2.6, sz);
-    poleParts.push(pole.toNonIndexed());
+  const bannerParts: THREE.BufferGeometry[] = [];
 
-    const b = world.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed().setTranslation(sx + dx, sy + 2.6, sz)
-    );
-    world.createCollider(RAPIER.ColliderDesc.cylinder(2.6, 0.16), b);
+  for (const [sx, sz, labelPrefix] of [
+    [114, 114, 'Overlook Saddle'],
+    [240, 240, 'Crown Summit'],
+  ] as Array<[number, number, string]>) {
+    const sy = getTerrainHeight(sx, sz);
+    for (const dx of [-3.2, 3.2]) {
+      const pole = new THREE.CylinderGeometry(0.14, 0.14, 5.2, 8);
+      pole.translate(sx + dx, sy + 2.6, sz);
+      poleParts.push(pole.toNonIndexed());
+
+      const b = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(sx + dx, sy + 2.6, sz)
+      );
+      world.createCollider(RAPIER.ColliderDesc.cylinder(2.6, 0.16), b);
+      if (labelPrefix === 'Crown Summit') {
+        anchors.push({
+          label: `${labelPrefix} ${dx < 0 ? 'Left' : 'Right'} Pole`,
+          x: sx + dx,
+          y: sy + 1.4,
+          z: sz,
+        });
+      }
+    }
+    const flag = new THREE.BoxGeometry(6.6, 1.1, 0.18);
+    flag.translate(sx, sy + 4.7, sz);
+    bannerParts.push(flag.toNonIndexed());
   }
   scene.add(new THREE.Mesh(mergeGeometries(poleParts, false)!, poleMat));
-
-  const flag = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.1, 0.18), bannerMat);
-  flag.position.set(sx, sy + 4.7, sz);
-  scene.add(flag);
+  scene.add(new THREE.Mesh(mergeGeometries(bannerParts, false)!, bannerMat));
 
   const shallowMat = new THREE.MeshStandardMaterial({
     color: 0x22c55e,

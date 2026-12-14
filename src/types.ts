@@ -191,7 +191,7 @@ export interface DriverInputState {
   zoomDelta: number;
 }
 
-export type ProvingZoneId = 'base' | 'mud' | 'rocks' | 'moguls' | 'ice' | 'water';
+export type ProvingZoneId = 'base' | 'mud' | 'rocks' | 'moguls' | 'ice' | 'water' | 'cave';
 
 export type TimeOfDayPreset = 'morning' | 'noon' | 'sunset' | 'dusk' | 'night' | 'cycle';
 
